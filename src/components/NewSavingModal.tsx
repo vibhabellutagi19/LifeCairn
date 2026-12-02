@@ -3,6 +3,7 @@
 import { useId, useRef, useState, useTransition } from "react";
 import { Button, Input, Select } from "@/components/ui";
 import { DepositTermsFields } from "@/components/DepositTerms";
+import { canContribute } from "@/lib/contributions";
 import { createSaving } from "@/lib/actions/finance";
 
 export function NewSavingModal() {
@@ -91,6 +92,7 @@ export function NewSavingModal() {
                 <option value="fd">Fixed Deposit</option>
                 <option value="rd">Recurring Deposit</option>
                 <option value="mutual_fund">Mutual Fund</option>
+                <option value="ppf">PPF</option>
                 <option value="stocks">Stocks</option>
                 <option value="bank">Bank balance</option>
                 <option value="cash">Emergency fund</option>
@@ -127,6 +129,26 @@ export function NewSavingModal() {
                   Add them to see interest, maturity value and payouts on the Wealth page. You can add them later too.
                 </p>
                 <DepositTermsFields key={type} type={type} />
+              </fieldset>
+            ) : null}
+            {canContribute(type) ? (
+              <fieldset className="brut-border grid grid-cols-2 gap-3 rounded-md bg-background p-3">
+                <legend className="px-1 text-xs font-bold uppercase tracking-wide">Monthly investment (optional)</legend>
+                <p className="col-span-2 text-xs font-semibold text-muted">
+                  For a SIP or PPF: snapshots add it to the invested amount for you.
+                </p>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase tracking-wide" htmlFor={`${titleId}-sip`}>
+                    Amount a month
+                  </label>
+                  <Input id={`${titleId}-sip`} name="contributionAmount" inputMode="decimal" placeholder="5000" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold uppercase tracking-wide" htmlFor={`${titleId}-sip-start`}>
+                    First date
+                  </label>
+                  <Input id={`${titleId}-sip-start`} type="date" name="contributionStart" />
+                </div>
               </fieldset>
             ) : null}
             {error ? (

@@ -2,23 +2,26 @@ import Link from "next/link";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { financeAccounts, financeSnapshotItems, financeSnapshots, userSettings } from "@/db/schema";
-import { Button, Card, EmptyState, Input, PageHeader } from "@/components/ui";
+import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { FinanceMonthBar } from "@/components/FinanceMonthBar";
-import { NetWorth, type NetWorthPoint } from "@/components/FinanceDashboard";
-import { AllocationCharts, type AllocationRow } from "@/components/AllocationCharts";
-import { SavingAccountControls } from "@/components/AccountRow";
+import { AllocationCharts } from "@/components/AllocationCharts";
+import { CairnCard } from "@/components/FinanceDashboard";
+import { OpenOnHash } from "@/components/OpenOnHash";
+import { PrivacyScope } from "@/components/PrivacyBlur";
+import { SnapshotForm, type SnapshotFormRow } from "@/components/SnapshotForm";
+import { SnapshotCalendar, WealthSummary } from "@/components/WealthSummary";
 import { NewSavingModal } from "@/components/NewSavingModal";
 import { DepositsCard, type DepositRow } from "@/components/Deposits";
 import { SnapshotHistoryImport } from "@/components/SnapshotHistoryImport";
 import { WealthGrowth, type GrowthPoint } from "@/components/WealthGrowth";
 import { EurRateForm } from "@/components/EurRateForm";
+import { canContribute, contributionOf, instalmentsBetween } from "@/lib/contributions";
 import { depositTermsOf, isDepositType, summarizeDeposit } from "@/lib/deposits";
-import { saveMonthlyFinanceSnapshot } from "@/lib/actions/finance";
 import { requireModule } from "@/lib/moduleSettings";
 import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
-import { financeHref, formatMonthLabel, formatSignedTotals, resolveMonth } from "@/lib/financeView";
-import { CURRENCIES, formatCurrencyTotals, sumByCurrency, type Currency, type CurrencyTotals } from "@/lib/format";
+import { financeHref, formatMonthLabel, resolveMonth } from "@/lib/financeView";
+import { CURRENCIES, formatDateShort, formatMoney, sumByCurrency } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -64,58 +67,41 @@ export default async function WealthPage({
     if (!latestByAccount.has(row.accountId)) latestByAccount.set(row.accountId, row);
   }
 
-  // Returns for the selected month's snapshot (investments only).
-  const investmentRows = selectedRows.filter((row) => row.accountType !== "cash");
-  const investedTotal = sumByCurrency(investmentRows, (r) => r.investedAmount, (r) => r.currency);
-  const currentValueTotal = sumByCurrency(investmentRows, (r) => r.currentValue, (r) => r.currency);
-  const snapshotGain: CurrencyTotals = {
-    INR: currentValueTotal.INR - investedTotal.INR,
-    EUR: currentValueTotal.EUR - investedTotal.EUR,
-  };
-  const gainPositive = snapshotGain.INR >= 0 && snapshotGain.EUR >= 0;
-
-  // Allocation charts: the latest snapshot on or before the selected month
-  // (the current month often has none yet), one portfolio per currency.
-  // A saving's colour comes from its position among all savings, so it is stable.
-  const savingOrder = new Map(accounts.filter((a) => a.type !== "cash").map((a, index) => [a.id, index]));
-  const allocationMonth = snapshots.find((snapshot) => snapshot.month <= selectedMonth)?.month ?? null;
-  const allocationSource = allSnapshotRows.filter(
-    (row) => row.month === allocationMonth && row.accountType !== "cash"
+  // Returns and the portfolio split use the latest snapshot on or before the
+  // selected month, as the current month often has none yet.
+  const asOfSnapshot = snapshots.find((snapshot) => snapshot.month <= selectedMonth) ?? null;
+  const investmentRows = allSnapshotRows.filter(
+    (row) => row.month === asOfSnapshot?.month && row.accountType !== "cash"
   );
-  const allocationByCurrency = CURRENCIES.map((currency) => ({
-    currency,
-    rows: allocationSource
-      .filter((row) => row.currency === currency)
-      .map(
-        (row): AllocationRow => ({
-          id: row.accountId,
-          name: row.accountName,
-          invested: Number(row.investedAmount),
-          present: Number(row.currentValue),
-          order: savingOrder.get(row.accountId) ?? 99,
-        })
-      )
-      .sort((a, b) => a.order - b.order),
-  })).filter(({ rows }) => rows.length > 0);
+  const returns = asOfSnapshot
+    ? {
+        invested: sumByCurrency(investmentRows, (r) => r.investedAmount, (r) => r.currency),
+        present: sumByCurrency(investmentRows, (r) => r.currentValue, (r) => r.currency),
+        date: asOfSnapshot.snapshotDate,
+      }
+    : null;
+  const allocationRows = investmentRows
+    .filter((row) => row.currency === "INR")
+    .map((row) => ({
+      type: row.accountType,
+      invested: Number(row.investedAmount),
+      present: Number(row.currentValue),
+    }));
 
-  // Net worth history: every saving's value per snapshot, per currency, oldest first.
-  const netWorthHistory = Object.fromEntries(
-    CURRENCIES.map((currency) => [
-      currency,
-      [...snapshots]
-        .reverse()
-        .map(
-          (snapshot): NetWorthPoint => ({
-            month: snapshot.month,
-            value: allSnapshotRows
-              .filter((row) => row.month === snapshot.month && row.currency === currency)
-              .reduce((sum, row) => sum + Number(row.currentValue), 0),
-          })
-        )
-        .filter((point) => point.value > 0)
-        .slice(-24),
-    ])
-  ) as Record<Currency, NetWorthPoint[]>;
+  // How net worth moved between the last two snapshots.
+  const worthIn = (month: string) =>
+    sumByCurrency(allSnapshotRows.filter((row) => row.month === month), (r) => r.currentValue, (r) => r.currency);
+  const [latestSnapshot, previousSnapshot] = snapshots;
+  let change = null;
+  if (latestSnapshot && previousSnapshot) {
+    const now = worthIn(latestSnapshot.month);
+    const before = worthIn(previousSnapshot.month);
+    change = {
+      totals: { INR: now.INR - before.INR, EUR: now.EUR - before.EUR },
+      from: previousSnapshot.snapshotDate,
+      to: latestSnapshot.snapshotDate,
+    };
+  }
 
   const today = todayISO();
   // Growth chart: every snapshot, everything included, per currency, oldest first.
@@ -155,18 +141,78 @@ export default async function WealthPage({
     ];
   });
 
-  const snapshotBadge = (
-    <span
-      className={`brut-border rounded-full px-3 py-1 text-xs font-bold uppercase ${
-        selectedSnapshot ? "bg-green text-white" : "bg-yellow text-ink"
-      }`}
-    >
-      {selectedSnapshot ? `Saved ${selectedSnapshot.snapshotDate}` : "Not saved yet"}
-    </span>
-  );
+  // Prefill for each saving in the snapshot form. Deposits with terms come from
+  // the terms; monthly investments add the instalments due since the previous
+  // snapshot to both figures; everything else carries the last values forward.
+  const formRows = accounts.map((saving): SnapshotFormRow => {
+    const saved = selectedByAccount.get(saving.id);
+    const latest = latestByAccount.get(saving.id);
+    const money = (value: number) => formatMoney(value, saving.currency);
+    const terms = depositTermsOf(saving);
+    const contribution = contributionOf(saving);
+    let calculated: { invested: number; current: number; note: string } | null = null;
+
+    if (terms) {
+      const summary = summarizeDeposit(terms, defaultSnapshotDate);
+      calculated = {
+        invested: summary.deposited,
+        current: summary.valueNow,
+        note:
+          terms.type === "rd"
+            ? `${summary.instalmentsPaid} of ${summary.instalmentsTotal} instalments · ${terms.rate}% a year`
+            : `${terms.rate}% a year`,
+      };
+    } else if (contribution) {
+      // Rows are newest first, so this is the closest earlier month.
+      const previous = allSnapshotRows.find((row) => row.accountId === saving.id && row.month < selectedMonth);
+      const previousDate = snapshots.find((snapshot) => snapshot.month === previous?.month)?.snapshotDate ?? null;
+      const count = instalmentsBetween(contribution, previousDate, defaultSnapshotDate);
+      const added = count * contribution.amount;
+      calculated = {
+        invested: previous ? Number(previous.investedAmount) + added : added || Number(saving.balance),
+        current: previous ? Number(previous.currentValue) + added : Number(saving.balance),
+        note: previous
+          ? count > 0
+            ? `${money(added)} added since ${formatDateShort(previousDate!)}`
+            : `No instalment since ${formatDateShort(previousDate!)}`
+          : `${count} instalment${count === 1 ? "" : "s"} so far`,
+      };
+    }
+
+    return {
+      id: saving.id,
+      name: saving.name,
+      type: saving.type,
+      balance: saving.balance,
+      currency: saving.currency,
+      invested: saved?.investedAmount ?? calculated?.invested.toFixed(2) ?? latest?.investedAmount ?? saving.balance,
+      current: saved?.currentValue ?? calculated?.current.toFixed(2) ?? latest?.currentValue ?? saving.balance,
+      note: calculated
+        ? saved && Math.abs(Number(saved.investedAmount) - calculated.invested) >= 0.01
+          ? `Calculated put in: ${money(calculated.invested)} (${calculated.note})`
+          : calculated.note
+        : null,
+      automatic: terms !== null,
+      termsHref: isDepositType(saving.type) ? `#deposit-${saving.id}` : undefined,
+      canContribute: canContribute(saving.type),
+      contributionAmount: contribution ? saving.contributionAmount : null,
+      contributionStart: contribution ? saving.contributionStart : null,
+    };
+  });
+
+  const hasGrowth = growthSeries.some(({ points }) => points.length > 0);
+  const holds = (currency: string) => accounts.some((a) => a.currency === currency);
+  const sections = [
+    { href: "#overview", label: "Overview" },
+    { href: "#portfolio", label: "Portfolio" },
+    ...(depositRows.length > 0 ? [{ href: "#deposits", label: "Deposits" }] : []),
+    { href: "#snapshot", label: "Update values" },
+    { href: "#history", label: "History" },
+  ];
 
   return (
-    <div>
+    <PrivacyScope>
+      <OpenOnHash />
       <Link
         href={financeHref(selectedMonth)}
         className="mb-3 inline-block text-xs font-bold uppercase tracking-wide text-blue hover:underline"
@@ -176,15 +222,7 @@ export default async function WealthPage({
       <PageHeader
         title="Wealth"
         subtitle="Your savings and investments, from your monthly snapshots."
-        action={
-          <div className="grid grid-cols-2 gap-2 sm:flex [&>button]:w-full sm:[&>button]:w-auto">
-            <SnapshotHistoryImport
-              savings={accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency }))}
-              existingMonths={snapshots.map((s) => s.month)}
-            />
-            <NewSavingModal />
-          </div>
-        }
+        action={<NewSavingModal />}
       />
 
       <FinanceMonthBar
@@ -199,91 +237,46 @@ export default async function WealthPage({
           </a>
         }
       >
-        <a href="#overview" className="rounded-md px-3 py-1.5 text-xs font-bold uppercase tracking-wide hover:bg-yellow">
-          Overview
-        </a>
-        {depositRows.length > 0 ? (
-          <a href="#deposits" className="rounded-md px-3 py-1.5 text-xs font-bold uppercase tracking-wide hover:bg-yellow">
-            Deposits
+        {sections.map(({ href, label }) => (
+          <a key={href} href={href} className="rounded-md px-3 py-1.5 text-xs font-bold uppercase tracking-wide hover:bg-yellow">
+            {label}
           </a>
-        ) : null}
-        <a href="#portfolio" className="rounded-md px-3 py-1.5 text-xs font-bold uppercase tracking-wide hover:bg-yellow">
-          Portfolio
-        </a>
-        <a href="#snapshot" className="rounded-md px-3 py-1.5 text-xs font-bold uppercase tracking-wide hover:bg-yellow">
-          Update values
-        </a>
+        ))}
       </FinanceMonthBar>
 
-      <div className="space-y-4">
-        <div id="overview" className="grid scroll-mt-48 grid-cols-1 gap-4 md:scroll-mt-24 lg:grid-cols-2">
-          <NetWorth
-            accounts={accounts.map((a) => ({
-              name: a.name,
-              type: a.type,
-              balance: Number(a.balance),
-              currency: a.currency,
-            }))}
-            history={netWorthHistory}
+      <div className="space-y-6">
+        <div id="overview" className="scroll-mt-48 md:scroll-mt-24">
+          <WealthSummary
+            totals={sumByCurrency(accounts, (a) => a.balance, (a) => a.currency)}
             eurToInr={eurToInr}
-            rateEditor={
-              accounts.some((a) => a.currency === "EUR") && accounts.some((a) => a.currency === "INR") ? (
-                <EurRateForm rate={eurToInr} />
-              ) : null
-            }
+            rateEditor={holds("EUR") && holds("INR") ? <EurRateForm rate={eurToInr} /> : null}
+            change={change}
+            returns={returns}
+            monthLabel={monthLabel}
+            savedOn={selectedSnapshot?.snapshotDate ?? null}
           />
-          <Card className="flex flex-col">
-            <CardHeader
-              title="Investment returns"
-              description={`From the ${monthLabel} snapshot. Emergency funds not included.`}
-              action={snapshotBadge}
-            />
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-1 xl:grid-cols-3">
-              <div className="brut-border rounded-md bg-background p-3 sm:p-4">
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">Invested</dt>
-                <dd className="font-display text-base font-bold sm:text-xl">{formatCurrencyTotals(investedTotal)}</dd>
-              </div>
-              <div className="brut-border rounded-md bg-background p-3 sm:p-4">
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">Worth now</dt>
-                <dd className="font-display text-base font-bold sm:text-xl">{formatCurrencyTotals(currentValueTotal)}</dd>
-              </div>
-              <div className={`brut-border col-span-2 rounded-md p-3 sm:col-span-1 sm:p-4 lg:col-span-1 ${gainPositive ? "bg-green/10" : "bg-pink/10"}`}>
-                <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">Gain / loss</dt>
-                <dd className={`font-display text-base font-bold sm:text-xl ${gainPositive ? "text-green" : "text-pink"}`}>
-                  {formatSignedTotals(snapshotGain)}
-                </dd>
-              </div>
-            </dl>
-            {snapshots.length > 0 ? (
-              <div className="mt-auto pt-5">
-                <div className="mb-2 flex items-baseline justify-between gap-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Snapshots</p>
-                  <a
-                    href="/finance/export/snapshots"
-                    className="text-[11px] font-bold uppercase tracking-wide text-blue hover:underline"
-                  >
-                    Download CSV
-                  </a>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {snapshots.map((snapshot) => (
-                    <Link
-                      key={snapshot.id}
-                      href={financeHref(snapshot.month, "/finance/wealth")}
-                      className={`brut-border rounded-md px-3 py-1.5 text-xs font-bold uppercase tracking-wide ${
-                        snapshot.month === selectedMonth ? "bg-orange text-white" : "bg-surface hover:bg-yellow"
-                      }`}
-                    >
-                      {snapshot.month}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </Card>
         </div>
 
-        <WealthGrowth series={growthSeries} />
+        <div className={hasGrowth ? "grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : undefined}>
+          <CairnCard
+            accounts={accounts.map((a) => ({ type: a.type, balance: Number(a.balance), currency: a.currency }))}
+          />
+          <WealthGrowth series={growthSeries} />
+        </div>
+
+        <div id="portfolio" className="scroll-mt-48 md:scroll-mt-24">
+          {asOfSnapshot && allocationRows.length > 0 ? (
+            <AllocationCharts
+              rows={allocationRows}
+              currency="INR"
+              monthLabel={
+                asOfSnapshot.month === selectedMonth ? monthLabel : `${formatMonthLabel(asOfSnapshot.month)} (latest)`
+              }
+            />
+          ) : (
+            <EmptyState>Save a monthly snapshot with INR savings to see how your portfolio is split.</EmptyState>
+          )}
+        </div>
 
         {depositRows.length > 0 ? (
           <div id="deposits" className="scroll-mt-48 md:scroll-mt-24">
@@ -291,128 +284,58 @@ export default async function WealthPage({
           </div>
         ) : null}
 
-        <div id="portfolio" className="scroll-mt-48 space-y-4 md:scroll-mt-24">
-          {allocationByCurrency.length > 0 ? (
-            allocationByCurrency.map(({ currency, rows }) => (
-              <AllocationCharts
-                key={currency}
-                rows={rows}
-                currency={currency}
-                monthLabel={
-                  allocationMonth === selectedMonth ? monthLabel : `${formatMonthLabel(allocationMonth!)} (latest)`
-                }
-              />
-            ))
-          ) : (
-            <EmptyState>Save a monthly snapshot to see how your portfolio is split.</EmptyState>
-          )}
-        </div>
-
         <Card>
           <details id="snapshot" open={!selectedSnapshot} className="group/snap scroll-mt-48 md:scroll-mt-24">
             <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
               <CardHeader
                 className=""
-                title={selectedSnapshot ? `Update ${monthLabel} values` : `Create the ${monthLabel} snapshot`}
-                description="Enter what you've put in and what each saving is worth now."
+                title={selectedSnapshot ? `Edit ${monthLabel} values` : `Update values for ${monthLabel}`}
+                description={
+                  selectedSnapshot
+                    ? "Change any figure and save again."
+                    : "Deposits and monthly investments are already filled in."
+                }
                 action={
-                  <>
-                    {snapshotBadge}
-                    <span
-                      aria-hidden
-                      className="brut-border flex h-9 w-9 items-center justify-center rounded-md bg-surface text-xs font-bold transition-transform group-open/snap:rotate-180"
-                    >
-                      ▼
-                    </span>
-                  </>
+                  <span
+                    aria-hidden
+                    className="brut-border flex h-9 w-9 items-center justify-center rounded-md bg-surface text-xs font-bold transition-transform group-open/snap:rotate-180"
+                  >
+                    ▼
+                  </span>
                 }
               />
             </summary>
-            <form action={saveMonthlyFinanceSnapshot.bind(null, selectedMonth)} className="mt-5">
-              <div className="mb-3 flex flex-wrap items-end justify-end gap-3">
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-muted">
-                    Snapshot date
-                  </label>
-                  <Input
-                    key={`${selectedMonth}-date`}
-                    type="date"
-                    name="snapshotDate"
-                    defaultValue={defaultSnapshotDate}
-                    required
-                  />
-                </div>
+            {accounts.length === 0 ? (
+              <div className="mt-5">
+                <EmptyState>Add a saving with the button at the top first.</EmptyState>
               </div>
-
-              {accounts.length === 0 ? (
-                <EmptyState>Add a saving with the button above before creating a monthly snapshot.</EmptyState>
-              ) : (
-                <div className="space-y-2">
-                  <div className="hidden grid-cols-[minmax(0,1fr)_minmax(120px,180px)_minmax(120px,180px)] gap-3 px-3 text-[11px] font-bold uppercase tracking-wide text-muted sm:grid">
-                    <span>Saving</span>
-                    <span>Invested</span>
-                    <span>Worth now</span>
-                  </div>
-                  {accounts.map((saving) => {
-                    const saved = selectedByAccount.get(saving.id);
-                    const latest = latestByAccount.get(saving.id);
-                    const terms = saved ? null : depositTermsOf(saving);
-                    const estimate = terms ? summarizeDeposit(terms, defaultSnapshotDate) : null;
-                    const investedValue =
-                      saved?.investedAmount ?? estimate?.deposited.toFixed(2) ?? latest?.investedAmount ?? saving.balance;
-                    const currentValue =
-                      saved?.currentValue ?? estimate?.valueNow.toFixed(2) ?? latest?.currentValue ?? saving.balance;
-                    return (
-                      <div
-                        key={saving.id}
-                        className="brut-border grid grid-cols-2 gap-2 rounded-md bg-surface p-3 sm:grid-cols-[minmax(0,1fr)_minmax(120px,180px)_minmax(120px,180px)] sm:items-center sm:gap-3"
-                      >
-                        <div className="col-span-2 min-w-0 sm:col-span-1">
-                          <SavingAccountControls
-                            id={saving.id}
-                            name={saving.name}
-                            type={saving.type}
-                            balance={saving.balance}
-                            currency={saving.currency}
-                            termsHref={isDepositType(saving.type) ? `#deposit-${saving.id}` : undefined}
-                            hasTerms={depositTermsOf(saving) !== null}
-                          />
-                        </div>
-                        <label>
-                          <span className="mb-1 block text-[10px] font-bold uppercase text-muted sm:hidden">Invested</span>
-                          <Input
-                            key={`${selectedMonth}-${saving.id}-invested`}
-                            name={`invested-${saving.id}`}
-                            defaultValue={investedValue}
-                            inputMode="decimal"
-                            required
-                          />
-                        </label>
-                        <label>
-                          <span className="mb-1 block text-[10px] font-bold uppercase text-muted sm:hidden">Worth now</span>
-                          <Input
-                            key={`${selectedMonth}-${saving.id}-current`}
-                            name={`current-${saving.id}`}
-                            defaultValue={currentValue}
-                            inputMode="decimal"
-                            required
-                          />
-                        </label>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {accounts.length > 0 ? (
-                <Button type="submit" variant="green" className="mt-4 w-full">
-                  Save {monthLabel} snapshot
-                </Button>
-              ) : null}
-            </form>
+            ) : (
+              <SnapshotForm
+                key={selectedMonth}
+                month={selectedMonth}
+                monthLabel={monthLabel}
+                date={defaultSnapshotDate}
+                dateRange={monthRangeISO(selectedMonth)}
+                rows={formRows}
+              />
+            )}
           </details>
         </Card>
+
+        <div id="history" className="scroll-mt-48 md:scroll-mt-24">
+          <SnapshotCalendar
+            saved={snapshots.map((s) => s.month)}
+            selectedMonth={selectedMonth}
+            currentMonth={currentMonthKey()}
+            importer={
+              <SnapshotHistoryImport
+                savings={accounts.map((a) => ({ id: a.id, name: a.name, currency: a.currency }))}
+                existingMonths={snapshots.map((s) => s.month)}
+              />
+            }
+          />
+        </div>
       </div>
-    </div>
+    </PrivacyScope>
   );
 }

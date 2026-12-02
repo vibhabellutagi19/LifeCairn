@@ -18,6 +18,7 @@ import { requireUserId } from "@/lib/auth";
 import { isCurrency } from "@/lib/format";
 import { monthRangeISO } from "@/lib/dates";
 import { isDepositType, isInterestPayout } from "@/lib/deposits";
+import { canContribute } from "@/lib/contributions";
 import type { HistoryImportPayload } from "@/lib/snapshotImport";
 
 function revalidateAll() {
@@ -28,7 +29,7 @@ function revalidateAll() {
   revalidatePath("/review");
 }
 
-const SAVING_TYPES = ["fd", "rd", "mutual_fund", "cash", "bank", "stocks", "other"] as const;
+const SAVING_TYPES = ["fd", "rd", "mutual_fund", "cash", "bank", "stocks", "other", "ppf"] as const;
 
 function isSavingType(value: string): value is (typeof SAVING_TYPES)[number] {
   return SAVING_TYPES.includes(value as (typeof SAVING_TYPES)[number]);
@@ -73,6 +74,21 @@ function depositTermsFromForm(formData: FormData, type: string) {
   };
 }
 
+const NO_CONTRIBUTION = { contributionAmount: null, contributionStart: null };
+
+/** Monthly investment from a form: both blank clears it. Returns null when invalid. */
+function contributionFromForm(formData: FormData, type: string) {
+  if (!canContribute(type)) return NO_CONTRIBUTION;
+  const amountRaw = String(formData.get("contributionAmount") || "").replaceAll(",", "").trim();
+  const start = String(formData.get("contributionStart") || "").trim();
+  if (!amountRaw && !start) return NO_CONTRIBUTION;
+  const amount = Number(amountRaw);
+  if (!Number.isFinite(amount) || amount <= 0 || amount >= 1e10) return null;
+  // The lower bound keeps a mistyped year from producing centuries of instalments.
+  if (!/^(19|20)\d{2}-\d{2}-\d{2}$/.test(start)) return null;
+  return { contributionAmount: amount.toFixed(2), contributionStart: start };
+}
+
 export async function createSaving(formData: FormData) {
   const userId = await requireUserId();
   const name = String(formData.get("name") || "").trim();
@@ -92,6 +108,11 @@ export async function createSaving(formData: FormData) {
     };
   }
 
+  const contribution = contributionFromForm(formData, typeRaw);
+  if (!contribution) {
+    return { ok: false as const, error: "Monthly investment: give both an amount and a date, or leave both blank." };
+  }
+
   await db.insert(financeAccounts).values({
     userId,
     name,
@@ -99,6 +120,7 @@ export async function createSaving(formData: FormData) {
     balance: balance.toFixed(2),
     currency,
     ...terms,
+    ...contribution,
   });
   revalidateAll();
 }
@@ -122,6 +144,7 @@ export async function updateSaving(id: number, formData: FormData) {
       currency,
       // Terms only make sense on a deposit; moving away from FD/RD drops them.
       ...(isDepositType(typeRaw) ? {} : NO_TERMS),
+      ...(canContribute(typeRaw) ? {} : NO_CONTRIBUTION),
       updatedAt: new Date(),
     })
     .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)));
@@ -147,7 +170,26 @@ export async function updateDepositTerms(id: number, formData: FormData) {
   }
   await db
     .update(financeAccounts)
-    .set({ ...terms, type: kind, updatedAt: new Date() })
+    .set({ ...terms, ...NO_CONTRIBUTION, type: kind, updatedAt: new Date() })
+    .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)));
+  revalidateAll();
+  return { ok: true as const };
+}
+
+/** Save (or clear, when both blank) the monthly investment on a saving. */
+export async function updateContribution(id: number, formData: FormData) {
+  const userId = await requireUserId();
+  const account = await db.query.financeAccounts.findFirst({
+    where: and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)),
+  });
+  if (!account || !canContribute(account.type)) {
+    return { ok: false as const, error: "This saving can't have a monthly investment." };
+  }
+  const contribution = contributionFromForm(formData, account.type);
+  if (!contribution) return { ok: false as const, error: "Give both an amount and a date." };
+  await db
+    .update(financeAccounts)
+    .set({ ...contribution, updatedAt: new Date() })
     .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)));
   revalidateAll();
   return { ok: true as const };

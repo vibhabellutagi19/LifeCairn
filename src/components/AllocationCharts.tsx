@@ -5,22 +5,39 @@ import { Card } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { formatMoney } from "@/lib/format";
 
-// Categorical palette, in fixed order, validated on the app surface (#fffdf7)
-// for colour-blind separation. Colour follows the saving (its position among
-// all savings), never its rank, so it stays the same across months.
-const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6"];
-const OTHER = "#a39b8b";
+// One slice per saving type. Colours are validated on the app surface (#fffdf7)
+// for colour-blind separation and follow the type, never its rank, so they stay
+// the same across months.
+const TYPES: Record<string, { name: string; color: string }> = {
+  fd: { name: "Fixed deposits", color: "#2a78d6" },
+  rd: { name: "Recurring deposits", color: "#eb6834" },
+  mutual_fund: { name: "Mutual funds", color: "#1baf7a" },
+  ppf: { name: "PPF", color: "#eda100" },
+  stocks: { name: "Stocks", color: "#e87ba4" },
+  bank: { name: "Bank", color: "#008300" },
+  other: { name: "Other", color: "#a39b8b" },
+};
 const INVESTED = "#c9c1b1";
 const PRESENT = "var(--orange)";
 
 export type AllocationRow = {
-  id: number;
-  name: string;
+  type: string;
   invested: number;
   present: number;
-  /** Position of this saving among all of the user's savings. */
-  order: number;
 };
+
+type TypeRow = AllocationRow & { name: string; color: string };
+
+// Savings summed by type, in the fixed order above.
+function groupByType(rows: AllocationRow[]): TypeRow[] {
+  return Object.entries(TYPES).flatMap(([type, { name, color }]) => {
+    const own = rows.filter((r) => (TYPES[r.type] ? r.type : "other") === type);
+    if (own.length === 0) return [];
+    const invested = own.reduce((sum, r) => sum + r.invested, 0);
+    const present = own.reduce((sum, r) => sum + r.present, 0);
+    return [{ type, name, color, invested, present }];
+  });
+}
 
 function share(part: number, whole: number) {
   return whole > 0 ? (part / whole) * 100 : 0;
@@ -41,15 +58,11 @@ function compact(value: number, currency: string) {
 
 type Slice = { key: string; name: string; value: number; color: string };
 
-// Up to seven savings get their own colour; the rest fold into "Other".
-function slicesFor(rows: AllocationRow[], pick: (r: AllocationRow) => number, colorOf: (r: AllocationRow) => string) {
-  const ranked = [...rows].filter((r) => pick(r) > 0).sort((a, b) => pick(b) - pick(a));
-  const own = ranked.filter((r) => colorOf(r) !== OTHER);
-  const rest = ranked.filter((r) => colorOf(r) === OTHER);
-  const slices: Slice[] = own.map((r) => ({ key: String(r.id), name: r.name, value: pick(r), color: colorOf(r) }));
-  const otherTotal = rest.reduce((sum, r) => sum + pick(r), 0);
-  if (otherTotal > 0) slices.push({ key: "other", name: `Other (${rest.length})`, value: otherTotal, color: OTHER });
-  return slices;
+function slicesFor(rows: TypeRow[], pick: (r: TypeRow) => number): Slice[] {
+  return rows
+    .filter((r) => pick(r) > 0)
+    .sort((a, b) => pick(b) - pick(a))
+    .map((r) => ({ key: r.type, name: r.name, value: pick(r), color: r.color }));
 }
 
 function Donut({
@@ -77,7 +90,7 @@ function Donut({
     <figure className="flex flex-col items-center">
       <figcaption className="mb-2 self-start text-xs font-bold uppercase tracking-[0.18em] text-muted">{title}</figcaption>
       <div className="relative aspect-square w-full max-w-[220px]">
-        <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" role="img" aria-label={`${title} split by saving`}>
+        <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" role="img" aria-label={`${title} split by type`}>
           <circle cx="50" cy="50" r={r} fill="none" stroke="var(--background)" strokeWidth="16" />
           {slices.map((s, i) => {
             const dash = Math.max(0, lengths[i] - gap);
@@ -121,7 +134,7 @@ function Donut({
   );
 }
 
-function GroupedBars({ rows, currency }: { rows: AllocationRow[]; currency: string }) {
+function GroupedBars({ rows, currency }: { rows: TypeRow[]; currency: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...rows.flatMap((r) => [r.invested, r.present]));
   // Round the axis up to a tidy step so gridlines land on readable numbers.
@@ -164,7 +177,7 @@ function GroupedBars({ rows, currency }: { rows: AllocationRow[]; currency: stri
                   const gain = r.present - r.invested;
                   return (
                     <div
-                      key={r.id}
+                      key={r.type}
                       tabIndex={0}
                       aria-label={`${r.name}: invested ${formatMoney(r.invested, currency)}, present ${formatMoney(r.present, currency)}`}
                       className={`relative flex h-full flex-1 items-end justify-center gap-[2px] rounded-t-md outline-none ${
@@ -209,7 +222,7 @@ function GroupedBars({ rows, currency }: { rows: AllocationRow[]; currency: stri
             </div>
             <div className="mt-1.5 flex">
               {rows.map((r) => (
-                <span key={r.id} className="flex-1 px-0.5 text-center text-[11px] font-bold leading-tight text-muted">
+                <span key={r.type} className="flex-1 px-0.5 text-center text-[11px] font-bold leading-tight text-muted">
                   {r.name}
                 </span>
               ))}
@@ -231,16 +244,16 @@ export function AllocationCharts({
   monthLabel: string;
 }) {
   const [active, setActive] = useState<string | null>(null);
-  const colorOf = (r: AllocationRow) => SERIES[r.order] ?? OTHER;
+  const groups = groupByType(rows);
   const investedTotal = rows.reduce((sum, r) => sum + r.invested, 0);
   const presentTotal = rows.reduce((sum, r) => sum + r.present, 0);
-  const tableRows = [...rows].sort((a, b) => b.present - a.present);
+  const tableRows = [...groups].sort((a, b) => b.present - a.present);
 
   return (
     <Card>
       <CardHeader
-        title={`Portfolio split${currency === "EUR" ? " · €" : ""}`}
-        description={`How your ${currency} savings are spread, invested vs. what they're worth now. Emergency funds not included.`}
+        title="Portfolio split"
+        description={`How your ${currency} savings are spread by type, invested vs. what they're worth now. Emergency funds not included.`}
         action={
           <span className="rounded-full bg-background px-3 py-1 text-xs font-bold uppercase text-muted">{monthLabel}</span>
         }
@@ -250,14 +263,14 @@ export function AllocationCharts({
       <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
         <Donut
           title="Invested"
-          slices={slicesFor(rows, (r) => r.invested, colorOf)}
+          slices={slicesFor(groups, (r) => r.invested)}
           currency={currency}
           active={active}
           onActive={setActive}
         />
         <Donut
           title="Present"
-          slices={slicesFor(rows, (r) => r.present, colorOf)}
+          slices={slicesFor(groups, (r) => r.present)}
           currency={currency}
           active={active}
           onActive={setActive}
@@ -268,24 +281,24 @@ export function AllocationCharts({
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b-2 border-ink text-[10px] uppercase tracking-wide text-muted">
-                <th scope="col" className="py-1.5 text-left">Saving</th>
+                <th scope="col" className="py-1.5 text-left">Type</th>
                 <th scope="col" className="py-1.5 text-right">Invested</th>
                 <th scope="col" className="py-1.5 text-right">Present</th>
+                <th scope="col" className="py-1.5 text-right">Return</th>
               </tr>
             </thead>
             <tbody>
               {tableRows.map((r) => {
-                const key = SERIES[r.order] ? String(r.id) : "other";
                 return (
                   <tr
-                    key={r.id}
-                    className={`border-b border-ink/10 ${active === key ? "bg-yellow/40" : ""}`}
-                    onPointerEnter={() => setActive(key)}
+                    key={r.type}
+                    className={`border-b border-ink/10 ${active === r.type ? "bg-yellow/40" : ""}`}
+                    onPointerEnter={() => setActive(r.type)}
                     onPointerLeave={() => setActive(null)}
                   >
                     <th scope="row" className="py-1.5 text-left font-bold">
                       <span className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: colorOf(r) }} />
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: r.color }} />
                         <span className="truncate">{r.name}</span>
                       </span>
                     </th>
@@ -297,6 +310,9 @@ export function AllocationCharts({
                       <span className="private-value block font-bold">{compact(r.present, currency)}</span>
                       <span className="text-muted">{fmtPct(share(r.present, presentTotal))}</span>
                     </td>
+                    <td className={`py-1.5 text-right font-bold ${r.present >= r.invested ? "text-green" : "text-pink"}`}>
+                      {r.invested > 0 ? `${r.present > r.invested ? "+" : ""}${fmtPct(share(r.present - r.invested, r.invested))}` : "–"}
+                    </td>
                   </tr>
                 );
               })}
@@ -306,7 +322,7 @@ export function AllocationCharts({
       </div>
 
       <div className="mt-6">
-        <GroupedBars rows={rows} currency={currency} />
+        <GroupedBars rows={groups} currency={currency} />
       </div>
     </Card>
   );

@@ -4,7 +4,7 @@
 
 import { clsx } from "clsx";
 import { Card } from "@/components/ui";
-import { FINANCE_PRIVACY_KEY, PrivacyBlur } from "@/components/PrivacyBlur";
+import { CardHeader } from "@/components/FinanceHeadings";
 import { DepositTermsEditor, type DepositTermsValues } from "@/components/DepositTerms";
 import { PAYOUT_LABEL, type DepositSummary, type DepositTerms } from "@/lib/deposits";
 import { formatCurrencyTotals, formatMoney, sumByCurrency } from "@/lib/format";
@@ -160,7 +160,7 @@ function DepositItem({ row }: { row: DepositRow }) {
 
   return (
     <li id={`deposit-${row.id}`} className="scroll-mt-48 md:scroll-mt-24">
-      <details className="group/dep" open={!terms}>
+      <details className="group/dep">
         <summary className="flex cursor-pointer list-none items-center gap-3 px-3 py-3 hover:bg-background sm:px-4 [&::-webkit-details-marker]:hidden">
           <div className="min-w-0 flex-1">
             <p className="flex min-w-0 items-center gap-1.5">
@@ -288,12 +288,10 @@ export function DepositsCard({ rows }: { rows: DepositRow[] }) {
 
   return (
     <Card className="flex flex-col">
-      <PrivacyBlur
-        storageKey={FINANCE_PRIVACY_KEY}
-        label="deposit amounts"
+      <CardHeader
         title="Deposits"
         description="FDs and RDs: what they're worth and when they mature. Tap one for details."
-      >
+      />
         {withTerms.length > 0 ? (
           <dl className="mb-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             <Tile label="In deposits">
@@ -342,7 +340,6 @@ export function DepositsCard({ rows }: { rows: DepositRow[] }) {
             <DepositItem key={row.id} row={row} />
           ))}
         </ul>
-      </PrivacyBlur>
     </Card>
   );
 }

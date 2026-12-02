@@ -2,7 +2,6 @@
 
 import { useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { CardHeader } from "@/components/FinanceHeadings";
 
 const CHANGE_EVENT = "lifecairn:privacy-blur";
 
@@ -56,7 +55,7 @@ export function PrivacyScope({
   return <div className={clsx(className, hidden && BLUR)}>{children}</div>;
 }
 
-/** The eye button on its own, for headers outside a PrivacyBlur card. */
+/** The eye button that hides or shows them. The choice is remembered per browser. */
 export function PrivacyToggle({ storageKey = FINANCE_PRIVACY_KEY, label }: { storageKey?: string; label: string }) {
   const hidden = usePrivacyHidden(storageKey);
   return (
@@ -70,36 +69,6 @@ export function PrivacyToggle({ storageKey = FINANCE_PRIVACY_KEY, label }: { sto
     >
       {hidden ? <EyeOffIcon /> : <EyeIcon />}
     </button>
-  );
-}
-
-/**
- * Wraps a section whose sensitive values carry the `private-value` class and
- * adds an eye toggle that blurs them. The choice is remembered per browser.
- */
-export function PrivacyBlur({
-  storageKey,
-  label,
-  title,
-  description,
-  children,
-}: {
-  storageKey: string;
-  label: string;
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  const hidden = usePrivacyHidden(storageKey);
-  return (
-    <div className={clsx("flex flex-1 flex-col", hidden && BLUR)}>
-      <CardHeader
-        title={title}
-        description={description}
-        action={<PrivacyToggle storageKey={storageKey} label={label} />}
-      />
-      {children}
-    </div>
   );
 }
 

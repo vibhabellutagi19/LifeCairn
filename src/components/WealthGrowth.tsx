@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { clsx } from "clsx";
 import { Card } from "@/components/ui";
-import { FINANCE_PRIVACY_KEY, PrivacyBlur } from "@/components/PrivacyBlur";
+import { CardHeader } from "@/components/FinanceHeadings";
 import { formatMoney } from "@/lib/format";
 
 export type GrowthPoint = { month: string; invested: number; present: number };
@@ -179,12 +179,10 @@ export function WealthGrowth({ series }: { series: { currency: string; points: G
 
   return (
     <Card>
-      <PrivacyBlur
-        storageKey={FINANCE_PRIVACY_KEY}
-        label="growth amounts"
+      <CardHeader
         title="How your savings grew"
         description="Every snapshot, everything included. Gaps are months without a snapshot."
-      >
+      />
         {usable.length > 1 ? (
           <div className="mb-3 flex gap-1" role="tablist" aria-label="Currency">
             {usable.map((s) => (
@@ -206,9 +204,9 @@ export function WealthGrowth({ series }: { series: { currency: string; points: G
         ) : null}
 
         {points.length >= 2 ? (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_16rem]">
+          <div className="space-y-4">
             <Chart points={points} currency={current.currency} />
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Breakdown
                 from={points[0]}
                 to={points[points.length - 1]}
@@ -228,7 +226,6 @@ export function WealthGrowth({ series }: { series: { currency: string; points: G
         ) : (
           <p className="text-sm font-semibold text-muted">Save a second monthly snapshot to see growth over time.</p>
         )}
-      </PrivacyBlur>
     </Card>
   );
 }

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Card } from "@/components/ui";
-import { FINANCE_PRIVACY_KEY, PrivacyBlur } from "@/components/PrivacyBlur";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { IncomeTargetEditor } from "@/components/IncomeTargetEditor";
 import { CURRENCIES, formatEUR, formatMoney, type Currency } from "@/lib/format";
@@ -491,21 +490,21 @@ export function YearSummary({
 }
 
 /* ------------------------------------------------------------------ */
-/* Net worth: savings per currency, by type, and growth                */
+/* Savings per currency, by type                                       */
 /* ------------------------------------------------------------------ */
 
 const TYPE_LABEL: Record<string, string> = {
   fd: "Fixed deposits",
   rd: "Recurring deposits",
   mutual_fund: "Mutual funds",
+  ppf: "PPF",
   stocks: "Stocks",
   bank: "Bank",
   cash: "Emergency fund",
   other: "Other",
 };
 
-export type NetWorthAccount = { name: string; type: string; balance: number; currency: string };
-export type NetWorthPoint = { month: string; value: number };
+export type CairnAccount = { type: string; balance: number; currency: string };
 
 // Warm stone tones for the cairn: identity comes from each stone's label, not its colour.
 const STONE_TONES = ["#ddd2bf", "#c9bca4", "#e2d8c5", "#d4c8b2", "#e9e1d2", "#cdc1ab", "#e6dccb", "#d9cfbd", "#efe8da"];
@@ -519,7 +518,7 @@ function SavingsCairn({ stones, total, currency }: { stones: { type: string; val
   const stack = [...stones].sort((a, b) => a.value - b.value); // top first
   const max = stack[stack.length - 1].value;
   return (
-    <figure className="mt-4">
+    <figure>
       <figcaption className="sr-only">
         {`${currency} savings by kind: ${stones.map((s) => `${TYPE_LABEL[s.type] ?? s.type} ${formatMoney(s.value, currency)}`).join(", ")}.`}
       </figcaption>
@@ -555,83 +554,35 @@ function SavingsCairn({ stones, total, currency }: { stones: { type: string; val
   );
 }
 
-export function NetWorth({
-  accounts,
-  history,
-  eurToInr,
-  rateEditor,
-}: {
-  accounts: NetWorthAccount[];
-  history: Record<Currency, NetWorthPoint[]>;
-  /** ₹ per €, when set: shows INR and EUR as one total too. */
-  eurToInr: number | null;
-  /** The form to set that rate (a client component). */
-  rateEditor?: React.ReactNode;
-}) {
-  const currencies = CURRENCIES.filter((c) => accounts.some((a) => a.currency === c));
-  const totalOf = (currency: Currency) =>
-    accounts.filter((a) => a.currency === currency).reduce((sum, a) => sum + a.balance, 0);
-  const combined = eurToInr && currencies.length > 1 ? totalOf("INR") + totalOf("EUR") * eurToInr : null;
+/** Where the savings are: a cairn per currency. */
+export function CairnCard({ accounts }: { accounts: CairnAccount[] }) {
+  const currencies = CURRENCIES.filter((c) => accounts.some((a) => a.currency === c && a.balance > 0));
 
   return (
-    <Card className="flex flex-col">
-      <PrivacyBlur
-        storageKey={FINANCE_PRIVACY_KEY}
-        label="net worth amounts"
-        title="Net worth"
-        description="Your cairn: everything you’ve saved, one stone per kind, biggest at the bottom."
-      >
-
-        {combined !== null ? (
-          <div className="mb-3 rounded-md bg-ink px-3 py-2 text-surface">
-            <p className="text-[11px] font-bold uppercase tracking-wide opacity-80">All together, in ₹</p>
-            <p className="private-value font-display text-3xl font-bold">{formatMoney(combined, "INR")}</p>
-            <p className="text-[11px] font-semibold opacity-80">At €1 = ₹{eurToInr}</p>
-          </div>
-        ) : null}
-
-        {currencies.length === 0 ? (
-          <p className="text-sm font-semibold text-muted">Add a saving in the Savings section to see it here.</p>
-        ) : (
-          <div className="space-y-5">
-            {currencies.map((currency) => {
-              const mine = accounts.filter((a) => a.currency === currency);
-              const total = mine.reduce((sum, a) => sum + a.balance, 0);
-              const byType = [...new Set(mine.map((a) => a.type))]
-                .map((type) => ({
-                  type,
-                  value: mine.filter((a) => a.type === type).reduce((sum, a) => sum + a.balance, 0),
-                }))
-                .filter((t) => t.value > 0)
-                .sort((a, b) => b.value - a.value);
-              const points = history[currency];
-              const prev = points.length >= 2 ? points[points.length - 2] : null;
-              const last = points.length >= 1 ? points[points.length - 1] : null;
-              const change = prev && last ? last.value - prev.value : null;
-              return (
-                <section key={currency} className="brut-border rounded-md bg-background p-3">
-                  <div className="flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wide text-muted">{currency} savings</p>
-                      <p className="private-value font-display text-3xl font-bold">{formatMoney(total, currency)}</p>
-                      {change !== null && prev ? (
-                        <p className={`private-value text-xs font-bold ${change >= 0 ? "text-green" : "text-pink"}`}>
-                          {change >= 0 ? "▲ +" : "▼ "}
-                          {formatMoney(change, currency)} since {prev.month}
-                        </p>
-                      ) : (
-                        <p className="text-xs font-semibold text-muted">Save two snapshots to see growth</p>
-                      )}
-                    </div>
-                  </div>
-                  <SavingsCairn stones={byType} total={total} currency={currency} />
-                </section>
-              );
-            })}
-          </div>
-        )}
-        {rateEditor ? <div className="mt-3">{rateEditor}</div> : null}
-      </PrivacyBlur>
+    <Card>
+      <CardHeader title="Your cairn" description="One stone per kind of saving, biggest at the bottom." />
+      {currencies.length === 0 ? (
+        <p className="text-sm font-semibold text-muted">Add a saving to start stacking.</p>
+      ) : (
+        <div className="flex flex-col gap-8 sm:flex-row xl:flex-col">
+          {currencies.map((currency) => {
+            const mine = accounts.filter((a) => a.currency === currency);
+            const total = mine.reduce((sum, a) => sum + a.balance, 0);
+            const stones = [...new Set(mine.map((a) => a.type))]
+              .map((type) => ({
+                type,
+                value: mine.filter((a) => a.type === type).reduce((sum, a) => sum + a.balance, 0),
+              }))
+              .filter((t) => t.value > 0);
+            return (
+              <section key={currency} aria-label={`${currency} savings`} className="flex min-w-0 flex-1 flex-col justify-end">
+                <SavingsCairn stones={stones} total={total} currency={currency} />
+                <p className="private-value mt-2 text-center font-display text-lg font-bold">{formatMoney(total, currency)}</p>
+              </section>
+            );
+          })}
+        </div>
+      )}
     </Card>
   );
 }

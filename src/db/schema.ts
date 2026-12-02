@@ -33,6 +33,7 @@ export const financeAccountType = pgEnum("finance_account_type", [
   "bank",
   "stocks",
   "other",
+  "ppf",
 ]);
 
 export const releaseStatus = pgEnum("release_status", [
@@ -111,6 +112,10 @@ export const financeAccounts = pgTable("finance_accounts", {
   depositStart: date("deposit_start"),
   depositMaturity: date("deposit_maturity"),
   interestPayout: varchar("interest_payout", { length: 10 }), // "maturity" | "monthly" | "quarterly"
+  // Monthly investment (SIP, PPF, ...): amount and first date. Snapshot
+  // figures are computed from these in src/lib/contributions.ts.
+  contributionAmount: numeric("contribution_amount", { precision: 14, scale: 2 }),
+  contributionStart: date("contribution_start"),
   notes: text("notes"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
