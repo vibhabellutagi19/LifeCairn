@@ -39,14 +39,21 @@ export function RecurringEntries({
   const [type, setType] = useState<"income" | "expense">("expense");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // The regular being added with this month's own amount, and that amount.
+  const [adding, setAdding] = useState<{ id: number; amount: string } | null>(null);
 
   const due = items.filter((item) => !item.added);
   const dueOut = due.filter((i) => i.type === "expense").reduce((sum, i) => sum + i.amount, 0);
   const dueIn = due.filter((i) => i.type === "income").reduce((sum, i) => sum + i.amount, 0);
 
-  const add = (ids: number[]) =>
+  const add = (ids: number[], amount?: string) =>
     startTransition(async () => {
-      const count = await addRecurringForMonth(month, ids);
+      const count = await addRecurringForMonth(month, ids, amount);
+      if (amount !== undefined && count === 0) {
+        setMessage("Check the amount: a plain number, like 25000.");
+        return;
+      }
+      setAdding(null);
       setMessage(count > 0 ? `✓ Added ${count} to ${monthLabel}` : "Nothing new to add.");
     });
 
@@ -77,7 +84,41 @@ export function RecurringEntries({
 
       {items.length > 0 ? (
         <ul className="brut-border divide-y divide-ink/10 overflow-hidden rounded-md bg-surface">
-          {items.map((item) => (
+          {items.map((item) =>
+            adding?.id === item.id ? (
+            <li key={item.id}>
+              <form
+                className="flex flex-wrap items-center gap-2 py-2 pl-3 pr-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  add([item.id], adding.amount);
+                }}
+              >
+                <label className="min-w-0 flex-1 text-sm font-bold">
+                  {item.source} <span className="font-semibold text-muted">for {monthLabel}</span>
+                  <Input
+                    autoFocus
+                    inputMode="decimal"
+                    aria-label={`${item.source} amount for ${monthLabel}`}
+                    value={adding.amount}
+                    onChange={(event) => setAdding({ id: item.id, amount: event.target.value })}
+                    className="mt-1"
+                  />
+                </label>
+                <div className="flex items-center gap-1 self-end">
+                  <Button type="submit" size="sm" variant="primary" disabled={isPending}>
+                    {isPending ? "Adding..." : "Add"}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={isPending} onClick={() => setAdding(null)}>
+                    Cancel
+                  </Button>
+                </div>
+                <p className="w-full text-[11px] font-semibold text-muted">
+                  Only this month changes; it stays {formatINR(item.amount)} from next month.
+                </p>
+              </form>
+            </li>
+            ) : (
             <li key={item.id} className="flex items-center gap-2 py-1.5 pl-3 pr-1 @md:gap-3">
               <span
                 className={clsx(
@@ -102,7 +143,10 @@ export function RecurringEntries({
                 <button
                   type="button"
                   disabled={isPending}
-                  onClick={() => add([item.id])}
+                  onClick={() => {
+                    setMessage(null);
+                    setAdding({ id: item.id, amount: String(item.amount) });
+                  }}
                   className="flex min-h-9 shrink-0 items-center rounded-md px-2 text-[11px] font-bold uppercase text-blue hover:bg-background disabled:opacity-50"
                 >
                   Add
@@ -121,7 +165,8 @@ export function RecurringEntries({
                 ✕
               </button>
             </li>
-          ))}
+            )
+          )}
         </ul>
       ) : null}
 

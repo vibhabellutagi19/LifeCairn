@@ -652,10 +652,18 @@ export async function deleteRecurring(id: number) {
 /**
  * Add the given recurring items to a month, dated on their day of the month.
  * Items already added that month are skipped. Returns how many were added.
+ * `amountTyped` (one item only) is this month's amount in INR when it differs
+ * from the usual one; the regular itself keeps its amount.
  */
-export async function addRecurringForMonth(month: string, ids: number[]): Promise<number> {
+export async function addRecurringForMonth(month: string, ids: number[], amountTyped?: string): Promise<number> {
   const userId = await requireUserId();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || ids.length === 0) return 0;
+  let thisMonth: string | null = null;
+  if (amountTyped !== undefined) {
+    const amount = parseAmount(amountTyped);
+    if (amount === null || ids.length !== 1) return 0;
+    thisMonth = amount.toFixed(2);
+  }
   const items = await db
     .select()
     .from(financeRecurring)
@@ -683,7 +691,7 @@ export async function addRecurringForMonth(month: string, ids: number[]): Promis
       type: item.type,
       source: item.source,
       category: item.category,
-      amount: item.amount,
+      amount: thisMonth ?? item.amount,
       tags: item.tags,
       date: `${month}-${String(item.dayOfMonth).padStart(2, "0")}`,
       recurringId: item.id,

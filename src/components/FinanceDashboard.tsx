@@ -121,11 +121,12 @@ export function MonthReceipt({
           <span>{isCurrent ? `Day ${uptoDay} / ${days}` : "Closed"}</span>
         </div>
         <div className="mt-4 space-y-2.5">
-          <ReceiptLine label="Came in" value={`+${formatINR(income)}`} />
-          <ReceiptLine label="Went out" value={`−${formatINR(expense)}`} />
-          {regularsDue > 0 ? <ReceiptLine label="Regulars still due" value={`−${formatINR(regularsDue)}`} quiet /> : null}
+          <ReceiptLine label="Came in" value={formatINR(income)} />
+          <ReceiptLine label="Went out" value={formatINR(expense)} />
+          {regularsDue > 0 ? <ReceiptLine label="Regulars still due" value={formatINR(regularsDue)} quiet /> : null}
         </div>
-        <div className="mt-3.5 flex items-end justify-between gap-2 border-t-[3px] border-double border-ink pt-3">
+        {/* Wraps: a long ₹ figure pushes the stamp onto its own line instead of under it. */}
+        <div className="mt-3.5 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t-[3px] border-double border-ink pt-3">
           <div className="min-w-0">
             <p className="font-display text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
               {isCurrent ? "Kept so far" : "Kept"}
