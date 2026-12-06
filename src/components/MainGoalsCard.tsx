@@ -31,7 +31,7 @@ export function MainGoalsCard({ goals, today, quarterLabel }: { goals: MainGoal[
   if (goals.length === 0) {
     return (
       <Link
-        href="/review"
+        href="/year-board"
         className="brut-border brut-shadow-sm brut-press flex flex-wrap items-center justify-between gap-3 rounded-lg bg-yellow/50 p-4"
       >
         <span>

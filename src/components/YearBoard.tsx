@@ -120,11 +120,11 @@ export function YearBoard({
       {/* Header: year, this week, how far through it is */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Link href={`/review?year=${year - 1}`} aria-label="Previous year" className="brut-border brut-shadow-sm brut-press flex h-8 w-8 items-center justify-center rounded-md bg-surface font-bold">
+          <Link href={`/year-board?year=${year - 1}`} aria-label="Previous year" className="brut-border brut-shadow-sm brut-press flex h-8 w-8 items-center justify-center rounded-md bg-surface font-bold">
             ‹
           </Link>
           <h1 className="min-w-[5ch] text-center font-display text-3xl font-bold tracking-tight">{year}</h1>
-          <Link href={`/review?year=${year + 1}`} aria-label="Next year" className="brut-border brut-shadow-sm brut-press flex h-8 w-8 items-center justify-center rounded-md bg-surface font-bold">
+          <Link href={`/year-board?year=${year + 1}`} aria-label="Next year" className="brut-border brut-shadow-sm brut-press flex h-8 w-8 items-center justify-center rounded-md bg-surface font-bold">
             ›
           </Link>
           {isThisYear && nowWeek ? (
@@ -132,12 +132,12 @@ export function YearBoard({
               This week
             </Button>
           ) : (
-            <Link href="/review" className="brut-border brut-shadow-sm brut-press ml-2 rounded-md bg-yellow px-3 py-1.5 text-xs font-bold uppercase tracking-wide">
+            <Link href="/year-board" className="brut-border brut-shadow-sm brut-press ml-2 rounded-md bg-yellow px-3 py-1.5 text-xs font-bold uppercase tracking-wide">
               Back to {today.slice(0, 4)}
             </Link>
           )}
         </div>
-        <Link href="/review/recap" className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
+        <Link href="/year-board/recap" className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
           Week &amp; month recap →
         </Link>
       </div>

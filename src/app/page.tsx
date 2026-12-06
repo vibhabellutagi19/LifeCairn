@@ -299,7 +299,7 @@ export default async function DashboardPage({
             This quarter · <span className="text-muted">{quarterLabel()}</span>
           </h2>
           {mainGoals.length > 0 ? (
-            <Link href="/review" className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
+            <Link href="/year-board" className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
               Year board →
             </Link>
           ) : null}
@@ -501,7 +501,7 @@ export default async function DashboardPage({
             <h2 id="rhythm-heading" className="font-display text-3xl font-bold"><span className="home-marker">Habit rhythm</span></h2>
           </div>
           {on("review") ? (
-            <Link href="/review" className="home-text-link text-sm font-bold">Year board <span aria-hidden>&rarr;</span></Link>
+            <Link href="/year-board" className="home-text-link text-sm font-bold">Year board <span aria-hidden>&rarr;</span></Link>
           ) : (
             <Link href="/habits" className="home-text-link text-sm font-bold">Open habit tracker <span aria-hidden>&rarr;</span></Link>
           )}

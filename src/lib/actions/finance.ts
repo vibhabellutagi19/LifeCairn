@@ -28,7 +28,8 @@ function revalidateAll() {
   revalidatePath("/finance/wealth");
   revalidatePath("/finance/reports");
   revalidatePath("/");
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
 
 const SAVING_TYPES = ["fd", "rd", "mutual_fund", "cash", "bank", "stocks", "other", "ppf"] as const;

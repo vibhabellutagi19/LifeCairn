@@ -11,12 +11,14 @@ import { MAX_QUARTER_GOALS, isArea, isQuarterKey } from "@/lib/yearBoard";
 import type { ActionResult } from "@/lib/actions/finance";
 
 function revalidateAll() {
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
 
 // Main goals show on the board, the Dashboard, Habits and Goals.
 function revalidateGoals() {
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
   revalidatePath("/");
   revalidatePath("/habits");
   revalidatePath("/roadmaps");

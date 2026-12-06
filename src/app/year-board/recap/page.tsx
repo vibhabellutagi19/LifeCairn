@@ -245,21 +245,21 @@ export default async function ReviewPage({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="rv-switch" role="group" aria-label="Period">
               {(["week", "month"] as const).map((p) => (
-                <Link key={p} href={`/review/recap?period=${p}`} aria-current={period === p ? "page" : undefined} className={clsx("rv-switch-btn", period === p && "is-active")}>
+                <Link key={p} href={`/year-board/recap?period=${p}`} aria-current={period === p ? "page" : undefined} className={clsx("rv-switch-btn", period === p && "is-active")}>
                   {p === "week" ? "Week" : "Month"}
                 </Link>
               ))}
             </div>
             <div className="flex items-center gap-2">
-              <Link href={`/review/recap?period=${period}&anchor=${prevAnchor}`} aria-label={`Previous ${period}`} className="rv-nav">
+              <Link href={`/year-board/recap?period=${period}&anchor=${prevAnchor}`} aria-label={`Previous ${period}`} className="rv-nav">
                 ←
               </Link>
               {!isCurrent ? (
-                <Link href={`/review/recap?period=${period}`} className="rv-nav px-4 text-xs font-bold uppercase tracking-wide">
+                <Link href={`/year-board/recap?period=${period}`} className="rv-nav px-4 text-xs font-bold uppercase tracking-wide">
                   This {period}
                 </Link>
               ) : null}
-              <Link href={`/review/recap?period=${period}&anchor=${nextAnchor}`} aria-label={`Next ${period}`} className="rv-nav">
+              <Link href={`/year-board/recap?period=${period}&anchor=${nextAnchor}`} aria-label={`Next ${period}`} className="rv-nav">
                 →
               </Link>
             </div>

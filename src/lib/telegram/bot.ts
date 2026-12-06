@@ -78,7 +78,8 @@ const HELP = [
 function revalidateFinance() {
   revalidatePath("/finance");
   revalidatePath("/");
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
 
 function revalidateHabits() {
@@ -449,7 +450,8 @@ async function showToday(chatId: string, userId: string) {
 
 function revalidateTasks() {
   revalidatePath("/");
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
 
 /** The person's local date and hour (the server runs in UTC). */

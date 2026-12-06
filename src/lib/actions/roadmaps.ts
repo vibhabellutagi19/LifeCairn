@@ -56,7 +56,8 @@ export async function createMilestone(roadmapId: number, formData: FormData) {
 
   revalidatePath(`/roadmaps/${roadmapId}`);
   revalidatePath("/");
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
 
 export async function cycleMilestoneStatus(
@@ -78,7 +79,8 @@ export async function cycleMilestoneStatus(
     .where(and(eq(milestones.id, id), eq(milestones.userId, userId)));
   revalidatePath(`/roadmaps/${roadmapId}`);
   revalidatePath("/");
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
 
 export async function deleteMilestone(id: number, roadmapId: number) {
@@ -86,5 +88,6 @@ export async function deleteMilestone(id: number, roadmapId: number) {
   await db.delete(milestones).where(and(eq(milestones.id, id), eq(milestones.userId, userId)));
   revalidatePath(`/roadmaps/${roadmapId}`);
   revalidatePath("/");
-  revalidatePath("/review");
+  revalidatePath("/year-board");
+  revalidatePath("/year-board/recap");
 }
