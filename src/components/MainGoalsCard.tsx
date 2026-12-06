@@ -87,7 +87,7 @@ export function MainGoalsCard({ goals, today, quarterLabel }: { goals: MainGoal[
                 </div>
               </div>
             ) : (
-              <p className="text-sm font-semibold text-muted">No habit yet: add one on Review.</p>
+              <p className="text-sm font-semibold text-muted">No habit yet: add one on the Year board.</p>
             )}
 
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase">

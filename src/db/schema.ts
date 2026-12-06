@@ -534,7 +534,7 @@ export const telegramLinkCodes = pgTable("telegram_link_codes", {
   expiresAt: timestamp("expires_at").notNull(),
 });
 
-// The year board (Review): a plan on one day or a run of days, coloured by area.
+// The year board: a plan on one day or a run of days, coloured by area.
 export const yearPlans = pgTable("year_plans", {
   id: serial("id").primaryKey(),
   userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id

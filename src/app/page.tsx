@@ -176,6 +176,9 @@ export default async function DashboardPage({
     const stats = computeHabitStats(dates, today);
     return { habit: h, stats, doneToday: dates.includes(today) };
   });
+  // Goal habits are ticked on the "This quarter" cards; the quick rows show the rest.
+  const goalHabitIds = new Set(mainGoals.flatMap((g) => (g.habitId ? [g.habitId] : [])));
+  const quickRows = habitRows.filter((row) => !goalHabitIds.has(row.habit.id));
   const habitsDoneToday = habitRows.filter((h) => h.doneToday).length;
   const habitsRemainingToday = habitRows.length - habitsDoneToday;
   const habitProgress = habitRows.length > 0
@@ -497,7 +500,11 @@ export default async function DashboardPage({
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-green">Small actions, repeated</p>
             <h2 id="rhythm-heading" className="font-display text-3xl font-bold"><span className="home-marker">Habit rhythm</span></h2>
           </div>
-          <Link href="/habits" className="home-text-link text-sm font-bold">Open habit tracker <span aria-hidden>&rarr;</span></Link>
+          {on("review") ? (
+            <Link href="/review" className="home-text-link text-sm font-bold">Year board <span aria-hidden>&rarr;</span></Link>
+          ) : (
+            <Link href="/habits" className="home-text-link text-sm font-bold">Open habit tracker <span aria-hidden>&rarr;</span></Link>
+          )}
         </div>
 
         <Card className="home-panel border-t-[8px] border-t-green">
@@ -524,9 +531,14 @@ export default async function DashboardPage({
                 <p className="mt-1 text-sm font-semibold leading-relaxed text-muted">Something easy enough to repeat tomorrow.</p>
                 <Link href="/habits" className="home-text-link mt-3 text-sm font-bold">Create a habit <span aria-hidden>&rarr;</span></Link>
               </div>
+            ) : quickRows.length === 0 ? (
+              <p className="text-sm font-semibold text-muted">
+                All your habits belong to a main goal: tick them on the cards above.{" "}
+                <Link href="/habits" className="home-text-link font-bold">All habits <span aria-hidden>&rarr;</span></Link>
+              </p>
             ) : (
               <div className="home-stagger grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {habitRows.slice(0, 3).map(({ habit, stats, doneToday }) => (
+                {quickRows.slice(0, 3).map(({ habit, stats, doneToday }) => (
                   <HabitQuickRow
                     key={habit.id}
                     id={habit.id}
@@ -536,9 +548,9 @@ export default async function DashboardPage({
                     currentStreak={stats.currentStreak}
                   />
                 ))}
-                {habitRows.length > 3 ? (
+                {quickRows.length > 3 ? (
                   <Link href="/habits" className="brut-border flex min-h-11 items-center justify-center rounded-md border-dashed bg-background px-3 py-2 text-sm font-bold text-muted hover:bg-yellow/40">
-                    +{habitRows.length - 3} more
+                    +{quickRows.length - 3} more
                   </Link>
                 ) : null}
               </div>
