@@ -36,6 +36,13 @@
       "when": 1796465182232,
       "tag": "0004_entry_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796571388238,
+      "tag": "0005_year_board",
+      "breakpoints": true
     }
   ]
 }

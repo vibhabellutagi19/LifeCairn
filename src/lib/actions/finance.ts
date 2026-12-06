@@ -17,6 +17,7 @@ import { EXPENSE_CATEGORIES, isExpenseCategory, parseTags } from "@/lib/financeC
 import { requireUserId } from "@/lib/auth";
 import { isCurrency } from "@/lib/format";
 import { entryMoney, eurToInrRate, type EntryMoney } from "@/lib/entryMoney";
+import { matchRegulars } from "@/lib/regularMatch";
 import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
 import { isDepositType, isInterestPayout } from "@/lib/deposits";
 import { canContribute } from "@/lib/contributions";
@@ -439,6 +440,7 @@ export async function createFinanceEntry(formData: FormData): Promise<ActionResu
   const tags = type === "expense" ? parseTags(String(formData.get("tags") || "")) : [];
   const converted = await entryMoney(userId, amount, formData.get("currency"));
   if (!converted.ok) return converted;
+  const [recurringId] = await matchRegulars(userId, [{ type, source, date }]);
 
   await db.insert(financeEntries).values({
     userId,
@@ -449,6 +451,7 @@ export async function createFinanceEntry(formData: FormData): Promise<ActionResu
     category,
     notes: notes || null,
     tags,
+    recurringId,
   });
   revalidateAll();
   return { ok: true };
@@ -496,7 +499,8 @@ export async function createFinanceEntries(
     ];
   });
   if (values.length === 0) return { ok: true, count: 0 };
-  await db.insert(financeEntries).values(values);
+  const regularIds = await matchRegulars(userId, values);
+  await db.insert(financeEntries).values(values.map((value, i) => ({ ...value, recurringId: regularIds[i] })));
   revalidateAll();
   return { ok: true, count: values.length };
 }

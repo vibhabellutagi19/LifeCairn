@@ -357,9 +357,13 @@ Lets each user log expenses and income, tick habits and change project task stat
 
 Telegram sends the secret in the `X-Telegram-Bot-Api-Secret-Token` header; `/api/telegram` rejects any request without it. Dates use the server's clock, so set the container's `TZ` if "today" should follow your time zone.
 
-## Telegram reminders and monthly digest (optional)
+## Telegram reminders, nightly recap and monthly digest (optional)
 
-Two scheduled Telegram messages, for everyone with a linked chat and Finance switched on:
+Scheduled Telegram messages for everyone with a linked chat:
+
+- **Nightly recap** (every 15 minutes; each person picks a local time and time zone in Profile, off by default): today's habits, main goals against their weekly minimum and finished tasks, then tomorrow's plans and tasks. Replying to it adds tasks for tomorrow.
+
+With Finance switched on:
 
 - **Snapshot reminder** (25th and 28th): only if this month's savings snapshot isn't saved yet.
 - **Monthly digest** (1st): last month in review (kept, savings rate, biggest change, budgets, no-spend days) with a link to the full report. Skipped for anyone who logged nothing that month.
@@ -370,6 +374,7 @@ Two scheduled Telegram messages, for everyone with a linked chat and Finance swi
 ```cron
 0 9 25,28 * * . /home/ubuntu/lifecairn/deploy/ec2.env && curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/snapshot-reminder >/dev/null
 0 8 1 * *     . /home/ubuntu/lifecairn/deploy/ec2.env && curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/monthly-digest >/dev/null
+*/15 * * * *  . /home/ubuntu/lifecairn/deploy/ec2.env && curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/nightly >/dev/null
 ```
 
 The endpoints refuse every call when `CRON_SECRET` is empty. Run the `curl` part by hand to test it; it answers with `{"month":"…","sent":N}`.

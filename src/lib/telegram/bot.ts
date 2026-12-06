@@ -7,17 +7,25 @@ import {
   habits,
   projectTasks,
   projects,
+  quarterGoals,
+  roadmaps,
+  tasks,
   telegramLinkCodes,
   telegramLinks,
+  userSettings,
 } from "@/db/schema";
-import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
+import { currentMonthKey, monthRangeISO, shiftDateISO, todayISO } from "@/lib/dates";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
 import { formatDateShort, formatEUR, formatINR } from "@/lib/format";
 import { entryMoney } from "@/lib/entryMoney";
+import { matchRegulars } from "@/lib/regularMatch";
 import { getDisabledModules } from "@/lib/moduleSettings";
 import type { ModuleKey } from "@/lib/modules";
 import { answerCallback, editMessage, esc, sendMessage, type InlineKeyboard } from "@/lib/telegram/api";
-import { parseEntry } from "@/lib/telegram/parse";
+import { parseEntry, parseTask } from "@/lib/telegram/parse";
+import { NIGHTLY_MARK } from "@/lib/telegram/nightly";
+import { DEFAULT_TIME_ZONE, localNow } from "@/lib/localTime";
+import { quarterOf } from "@/lib/yearBoard";
 
 // The subset of a Telegram Update this bot reads.
 export type TelegramUpdate = {
@@ -27,6 +35,8 @@ export type TelegramUpdate = {
     chat: { id: number; type: string };
     from?: { username?: string };
     text?: string;
+    /** The message this one replies to (replies to the nightly recap add tasks). */
+    reply_to_message?: { text?: string };
   };
   callback_query?: {
     id: string;
@@ -59,6 +69,8 @@ const HELP = [
   "<b>/i</b> 50000 salary — log income",
   "<b>/h</b> — tick today's habits",
   "<b>/t</b> — update a project task's status",
+  "<b>/add</b> call bank fri #german — add a task",
+  "   today until 6 pm, tomorrow after; <i>today</i>, <i>tmr</i>, <i>fri</i>, <i>dec 12</i> pick the day; #word links a goal",
   "<b>/today</b> — today at a glance",
   "<b>/unlink</b> — disconnect this chat",
 ].join("\n");
@@ -174,6 +186,7 @@ async function logEntry(chatId: string, userId: string, kind: "expense" | "incom
     await sendMessage(chatId, converted.error);
     return;
   }
+  const [recurringId] = await matchRegulars(userId, [{ type: kind, source, date }]);
   const [entry] = await db
     .insert(financeEntries)
     .values({
@@ -184,6 +197,7 @@ async function logEntry(chatId: string, userId: string, kind: "expense" | "incom
       category: kind === "expense" ? (category ?? "Other") : "Other",
       tags,
       date,
+      recurringId,
     })
     .returning();
   revalidateFinance();
@@ -430,6 +444,67 @@ async function showToday(chatId: string, userId: string) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Tasks from Telegram                                                 */
+/* ------------------------------------------------------------------ */
+
+function revalidateTasks() {
+  revalidatePath("/");
+  revalidatePath("/review");
+}
+
+/** The person's local date and hour (the server runs in UTC). */
+async function localDay(userId: string) {
+  const settings = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) });
+  return localNow(settings?.timeZone ?? DEFAULT_TIME_ZONE);
+}
+
+/** The goal a #word names: this quarter's main goals first, then any goal with that word in its title. */
+async function goalForTag(userId: string, tag: string, date: string) {
+  const all = await db
+    .select({ id: roadmaps.id, title: roadmaps.title, main: quarterGoals.id })
+    .from(roadmaps)
+    .leftJoin(
+      quarterGoals,
+      and(eq(quarterGoals.roadmapId, roadmaps.id), eq(quarterGoals.userId, userId), eq(quarterGoals.quarter, quarterOf(date)))
+    )
+    .where(eq(roadmaps.userId, userId));
+  const matches = all.filter((g) => g.title.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(tag)));
+  return matches.find((g) => g.main !== null) ?? matches[0] ?? null;
+}
+
+/**
+ * Adds tasks. Each line is one task. `forceTomorrow` is for replies to the
+ * nightly recap; otherwise today until 6 pm and tomorrow after, unless a date word says otherwise.
+ */
+async function addTasks(chatId: string, userId: string, text: string, forceTomorrow: boolean) {
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20);
+  if (lines.length === 0) {
+    await sendMessage(chatId, "Send it like: <b>/add call bank fri</b>");
+    return;
+  }
+  const now = await localDay(userId);
+  const tomorrow = shiftDateISO(now.date, 1);
+  const fallback = forceTomorrow || now.hour >= 18 ? tomorrow : now.date;
+  const added: string[] = [];
+  for (const line of lines) {
+    const task = parseTask(line, now.date, fallback);
+    if (!task) continue;
+    const date = forceTomorrow && !task.dateGiven ? tomorrow : task.date;
+    const goal = task.goalTag ? await goalForTag(userId, task.goalTag, date) : null;
+    await db.insert(tasks).values({ userId, title: task.title, date, roadmapId: goal?.id ?? null });
+    const day = date === now.date ? "today" : date === tomorrow ? "tomorrow" : formatDateShort(date);
+    const unknownTag = task.goalTag && !goal ? ` <i>(no goal matches #${esc(task.goalTag)})</i>` : "";
+    added.push(`☐ ${esc(task.title)} → ${day}${goal ? ` · ★ ${esc(goal.title)}` : ""}${unknownTag}`);
+  }
+  if (added.length === 0) {
+    await sendMessage(chatId, "I couldn't find a task in that. Try: <b>/add call bank fri</b>");
+    return;
+  }
+  revalidateTasks();
+  await sendMessage(chatId, `Added ${added.length === 1 ? "a task" : `${added.length} tasks`}:\n${added.join("\n")}`);
+}
+
+/* ------------------------------------------------------------------ */
 /* Dispatch                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -459,7 +534,15 @@ async function handleMessage(message: NonNullable<TelegramUpdate["message"]>) {
     return;
   }
 
+  // A plain reply to the nightly recap: each line is a task for tomorrow.
+  if (!match && message.reply_to_message?.text?.startsWith(NIGHTLY_MARK)) {
+    return addTasks(chatId, userId, text, true);
+  }
+
   switch (command) {
+    case "add":
+    case "a":
+      return addTasks(chatId, userId, args, false);
     case "e":
     case "expense":
       return logEntry(chatId, userId, "expense", args);

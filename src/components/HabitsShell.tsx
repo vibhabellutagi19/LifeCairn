@@ -87,7 +87,7 @@ export function HabitsShell({
           <div className="mx-auto h-1.5 w-12 rounded-full bg-ink/20" aria-hidden />
           <h2 className="font-display text-2xl font-bold">New habit</h2>
           <input ref={titleRef} name="title" required placeholder="e.g. 10 min stretch" aria-label="Habit name" className="hab-input" />
-          <select name="roadmapId" defaultValue="" aria-label="Roadmap" className="hab-input">
+          <select name="roadmapId" defaultValue="" aria-label="Goal" className="hab-input">
             <option value="">No roadmap</option>
             {roadmaps.map((r) => (
               <option key={r.id} value={r.id}>

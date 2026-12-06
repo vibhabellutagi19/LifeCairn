@@ -392,6 +392,10 @@ export const userSettings = pgTable("user_settings", {
   disabledModules: text("disabled_modules").array().notNull().default([]),
   // Optional rate for showing INR + EUR savings as one total (₹ per €).
   eurToInr: numeric("eur_to_inr", { precision: 10, scale: 4 }),
+  // Nightly Telegram recap: local "HH:mm" in time_zone, or null when off.
+  nightlyTime: varchar("nightly_time", { length: 5 }),
+  timeZone: varchar("time_zone", { length: 64 }).notNull().default("Europe/Berlin"),
+  nightlySentOn: date("nightly_sent_on"), // local date of the last recap, so it goes once a night
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
@@ -529,3 +533,46 @@ export const telegramLinkCodes = pgTable("telegram_link_codes", {
   userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id
   expiresAt: timestamp("expires_at").notNull(),
 });
+
+// The year board (Review): a plan on one day or a run of days, coloured by area.
+export const yearPlans = pgTable("year_plans", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id
+  title: varchar("title", { length: 200 }).notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(), // same as start for a one-day plan
+  area: varchar("area", { length: 20 }).notNull().default("personal"), // see src/lib/yearBoard.ts
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+// A quarter's main goals: up to three Goals (roadmaps), each kept alive by one
+// non-negotiable habit done at least `days_per_week` days a week.
+export const quarterGoals = pgTable(
+  "quarter_goals",
+  {
+    id: serial("id").primaryKey(),
+    userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id
+    quarter: varchar("quarter", { length: 7 }).notNull(), // "2026-Q4"
+    roadmapId: integer("roadmap_id")
+      .notNull()
+      .references(() => roadmaps.id, { onDelete: "cascade" }),
+    habitId: integer("habit_id").references(() => habits.id, { onDelete: "set null" }),
+    daysPerWeek: integer("days_per_week").notNull().default(5), // 5–7
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.userId, table.quarter, table.roadmapId)]
+);
+
+// A week's one-line focus, shown on its card on the board.
+export const weekFocus = pgTable(
+  "week_focus",
+  {
+    id: serial("id").primaryKey(),
+    userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id
+    weekStart: date("week_start").notNull(), // the Monday
+    focus: varchar("focus", { length: 200 }).notNull(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [unique().on(table.userId, table.weekStart)]
+);

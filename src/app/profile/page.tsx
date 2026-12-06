@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { telegramLinks } from "@/db/schema";
+import { telegramLinks, userSettings } from "@/db/schema";
 import { PageHeader } from "@/components/ui";
 import { TelegramLink } from "@/components/TelegramLink";
+import { NightlyRecapSettings } from "@/components/NightlyRecapSettings";
+import { DEFAULT_TIME_ZONE } from "@/lib/localTime";
 import { NicknameForm } from "@/components/NicknameForm";
 import { ModuleToggles } from "@/components/ModuleToggles";
 import { requireUserId } from "@/lib/auth";
@@ -18,11 +20,12 @@ export default async function ProfilePage({
   searchParams: Promise<{ off?: string }>;
 }) {
   const userId = await requireUserId();
-  const [nickname, disabledModules, { off }, telegram] = await Promise.all([
+  const [nickname, disabledModules, { off }, telegram, settings] = await Promise.all([
     getNickname(userId),
     getDisabledModules(userId),
     searchParams,
     db.query.telegramLinks.findFirst({ where: eq(telegramLinks.userId, userId) }),
+    db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) }),
   ]);
   const offModule = MODULES.find((m) => m.key === off && disabledModules.includes(m.key));
 
@@ -36,6 +39,11 @@ export default async function ProfilePage({
       ) : null}
       <NicknameForm nickname={nickname} variant="profile" />
       <ModuleToggles disabledModules={disabledModules} />
+      <NightlyRecapSettings
+        time={settings?.nightlyTime ?? null}
+        timeZone={settings?.timeZone ?? DEFAULT_TIME_ZONE}
+        linked={Boolean(telegram)}
+      />
       <TelegramLink
         linkedAs={telegram ? (telegram.telegramUsername ?? "") : null}
         configured={Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_BOT_USERNAME)}

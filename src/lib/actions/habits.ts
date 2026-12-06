@@ -11,6 +11,7 @@ function revalidateAll() {
   revalidatePath("/habits");
   revalidatePath("/habits/rewards");
   revalidatePath("/");
+  revalidatePath("/review"); // the year board shows habit ticks
 }
 
 export async function createHabit(formData: FormData) {

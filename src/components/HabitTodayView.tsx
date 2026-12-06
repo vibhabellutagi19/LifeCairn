@@ -319,7 +319,7 @@ function HabitCard({
               }}
             >
               <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Habit name" required className="hab-input" />
-              <select value={roadmapId} onChange={(e) => setRoadmapId(e.target.value)} aria-label="Roadmap" className="hab-input">
+              <select value={roadmapId} onChange={(e) => setRoadmapId(e.target.value)} aria-label="Goal" className="hab-input">
                 <option value="">No roadmap</option>
                 {roadmaps.map((r) => (
                   <option key={r.id} value={r.id}>

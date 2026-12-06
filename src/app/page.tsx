@@ -29,10 +29,15 @@ import { getPendingInvites } from "@/lib/circleAccess";
 import type { ModuleKey } from "@/lib/modules";
 import { isActiveOnDate, rankFocusTasks } from "@/lib/focusNext";
 import { computeHabitStats } from "@/lib/habitStats";
-import { currentMonthKey, isISODate, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
+import { currentMonthKey, isISODate, monthRangeISO, quarterLabel, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
 import { formatCurrencyTotals, formatDateLong, formatDateShort, formatINR, sumByCurrency } from "@/lib/format";
 import { isOpenTask } from "@/lib/taskStatus";
 import { eurToInrRate } from "@/lib/entryMoney";
+import { netWorthChange } from "@/lib/wealthChange";
+import { loadMainGoals } from "@/lib/mainGoals";
+import { quarterOf } from "@/lib/yearBoard";
+import { MainGoalsCard } from "@/components/MainGoalsCard";
+import { formatMonthLabel } from "@/lib/financeView";
 
 export const dynamic = "force-dynamic";
 
@@ -163,6 +168,8 @@ export default async function DashboardPage({
   // included), EUR folded into INR at the saved rate.
   const worth = sumByCurrency(accounts, (saving) => saving.balance, (saving) => saving.currency);
   const netWorth = eurToInr ? { INR: worth.INR + worth.EUR * eurToInr, EUR: 0 } : worth;
+  const worthMoved = on("finance") ? await netWorthChange(userId, eurToInr) : null;
+  const mainGoals = await loadMainGoals(userId, today);
   const monthIncomeTotal = Number(monthIncome[0]?.total ?? 0);
   const habitRows = activeHabitsToday.map((h) => {
     const dates = allHabitLogs.filter((l) => l.habitId === h.id).map((l) => l.date);
@@ -243,7 +250,7 @@ export default async function DashboardPage({
                   { href: "/pomodoro", icon: "🍅", label: "Focus", module: "pomodoro" },
                   { href: "/projects", icon: "🧩", label: "Projects", module: "projects" },
                   { href: "/finance", icon: "💰", label: "Finance", module: "finance" },
-                  { href: "/roadmaps", icon: "🗺️", label: "Roadmaps", module: "roadmaps" },
+                  { href: "/roadmaps", icon: "🎯", label: "Goals", module: "roadmaps" },
                 ] as { href: string; icon: string; label: string; module: ModuleKey }[]
               )
                 .filter((item) => on(item.module))
@@ -281,6 +288,20 @@ export default async function DashboardPage({
           </div>
         </div>
         <HomeCat nudges={catNudges} nickname={nickname} />
+      </section>
+
+      <section aria-labelledby="goals-heading" className="home-reveal home-delay-1 mt-6">
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 id="goals-heading" className="font-display text-2xl font-bold">
+            This quarter · <span className="text-muted">{quarterLabel()}</span>
+          </h2>
+          {mainGoals.length > 0 ? (
+            <Link href="/review" className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
+              Year board →
+            </Link>
+          ) : null}
+        </div>
+        <MainGoalsCard goals={mainGoals} today={today} quarterLabel={quarterOf(today).slice(5)} />
       </section>
 
       <section aria-labelledby="week-heading" className="home-reveal home-delay-1 mt-6">
@@ -589,6 +610,17 @@ export default async function DashboardPage({
             <div className="mt-7">
               <p className="text-xs font-bold uppercase tracking-wide text-muted">Net worth</p>
               <p className="font-display text-3xl font-bold">{formatCurrencyTotals(netWorth)}</p>
+              {worthMoved && Math.round(worthMoved.amount) !== 0 ? (
+                <p
+                  className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
+                    worthMoved.amount > 0 ? "bg-green/15 text-green" : "bg-pink/15 text-pink"
+                  }`}
+                >
+                  <span aria-hidden>{worthMoved.amount > 0 ? "▲" : "▼"}</span>
+                  {formatINR(Math.abs(worthMoved.amount))} {worthMoved.amount > 0 ? "more" : "less"} than{" "}
+                  {formatMonthLabel(worthMoved.since)}
+                </p>
+              ) : null}
             </div>
             <div className="my-5 h-px bg-ink/15" />
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Income this month</p>

@@ -25,7 +25,7 @@ export default async function RoadmapsPage() {
   return (
     <div>
       <PageHeader
-        title="Roadmaps"
+        title="Goals"
         subtitle="Career, money, health, relationship — or add your own track."
       />
 

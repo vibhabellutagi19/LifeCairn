@@ -160,3 +160,69 @@ export function parseEntry(text: string, kind: "expense" | "income", today: stri
   }
   return { ok: true, entry: { amount, currency, source, category, guessed, tags, date } };
 }
+
+/* ------------------------------------------------------------------ */
+/* Tasks: "/add call bank fri #german". Dates look forward.             */
+/* ------------------------------------------------------------------ */
+
+const MONTH_NAMES: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+};
+
+/** The next date with this month and day, today included; next year if it has passed. */
+function upcoming(today: string, m: number, d: number) {
+  const year = Number(today.slice(0, 4));
+  const candidate = isoIfValid(year, m, d);
+  if (!candidate) return null;
+  return candidate >= today ? candidate : isoIfValid(year + 1, m, d);
+}
+
+/** A forward-looking date word: today · tomorrow/tmr · mon…sunday (the next one) · 12/12 · 2026-12-12. */
+function futureDateToken(token: string, today: string): string | null {
+  const t = token.toLowerCase().replace(/[.,]$/, "");
+  const now = toUTC(today);
+  if (t === "today" || t === "tod") return today;
+  if (t === "tomorrow" || t === "tmr" || t === "tmrw" || t === "tom") return fromUTC(now + DAY_MS);
+  if (t in WEEKDAYS) {
+    const ahead = (WEEKDAYS[t] - new Date(now).getUTCDay() + 7) % 7 || 7;
+    return fromUTC(now + ahead * DAY_MS);
+  }
+  const iso = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return isoIfValid(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const dm = t.match(/^(\d{1,2})\/(\d{1,2})$/);
+  if (dm) return upcoming(today, Number(dm[2]), Number(dm[1]));
+  return null;
+}
+
+export type ParsedTask = { title: string; date: string; goalTag: string | null; dateGiven: boolean };
+
+/**
+ * A task typed in Telegram. Date words anywhere override the default day
+ * ("dec 12" and "12 dec" too); one #word names the goal it serves.
+ */
+export function parseTask(text: string, today: string, defaultDate: string): ParsedTask | null {
+  const tokens = text.trim().split(/\s+/).filter(Boolean);
+  let date: string | null = null;
+  let goalTag: string | null = null;
+  const kept: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    const next = tokens[i + 1]?.toLowerCase().replace(/[.,]$/, "");
+    const lower = token.toLowerCase().replace(/[.,]$/, "");
+    if (!date && lower in MONTH_NAMES && next && /^\d{1,2}$/.test(next)) {
+      date = upcoming(today, MONTH_NAMES[lower], Number(next));
+      if (date) { i++; continue; }
+    }
+    if (!date && /^\d{1,2}$/.test(lower) && next && next in MONTH_NAMES) {
+      date = upcoming(today, MONTH_NAMES[next], Number(lower));
+      if (date) { i++; continue; }
+    }
+    const asDate: string | null = date ? null : futureDateToken(token, today);
+    if (asDate) { date = asDate; continue; }
+    if (!goalTag && /^#[\p{L}\p{N}_-]{2,}$/u.test(token)) { goalTag = token.slice(1).toLowerCase(); continue; }
+    kept.push(token);
+  }
+  const title = kept.join(" ").trim().slice(0, 300);
+  if (!title) return null;
+  return { title, date: date ?? defaultDate, goalTag, dateGiven: date !== null };
+}
