@@ -33,6 +33,8 @@ export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
   const [showErrors, setShowErrors] = useState(false);
   // Shared defaults so a trip can be logged without retyping the tag each row.
   const [sharedTags, setSharedTags] = useState("");
+  const [currency, setCurrency] = useState<"INR" | "EUR">("INR");
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const blankRow = (from?: Row): Row => ({
     key: nextKey++,
@@ -81,7 +83,12 @@ export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
       notes: row.notes,
     }));
     startTransition(async () => {
-      await createFinanceEntries(payload);
+      const result = await createFinanceEntries(payload, currency);
+      if (!result.ok) {
+        setSaveError(result.error);
+        return;
+      }
+      setSaveError(null);
       reset();
       close();
     });
@@ -125,7 +132,22 @@ export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
             </button>
           </div>
 
-          <div className="mb-4 max-w-sm">
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-bold uppercase tracking-wide" htmlFor={`${titleId}-currency`}>
+              Currency
+            </label>
+            <Select
+              id={`${titleId}-currency`}
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value === "EUR" ? "EUR" : "INR")}
+              className="!w-auto"
+            >
+              <option value="INR">₹ INR</option>
+              <option value="EUR">€ EUR</option>
+            </Select>
+          </div>
+          <div className="min-w-0 max-w-sm flex-1">
             <label className="mb-1 block text-xs font-bold uppercase tracking-wide" htmlFor={`${titleId}-shared`}>
               Tags for every row <span className="normal-case text-muted">(optional, e.g. goa-trip)</span>
             </label>
@@ -136,6 +158,7 @@ export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
               placeholder="goa-trip"
             />
           </div>
+          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-[56rem] border-separate border-spacing-y-1.5 text-left">
@@ -144,7 +167,7 @@ export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
                   <th className="w-8 px-1">#</th>
                   <th className="w-36 px-1">Date</th>
                   <th className="px-1">Expense</th>
-                  <th className="w-28 px-1">Amount (€)</th>
+                  <th className="w-28 px-1">Amount ({currency === "EUR" ? "€" : "₹"})</th>
                   <th className="w-36 px-1">Category</th>
                   <th className="w-36 px-1">Tags</th>
                   <th className="w-40 px-1">Notes</th>
@@ -261,7 +284,11 @@ export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t-2 border-ink/10 pt-4">
             <p className="text-sm font-bold">
               {filled.length} {filled.length === 1 ? "expense" : "expenses"} ·{" "}
-              <span className="text-pink">€{total.toFixed(2)}</span>
+              <span className="text-pink">
+                {currency === "EUR" ? "€" : "₹"}
+                {total.toFixed(2)}
+              </span>
+              {saveError ? <span className="ml-2 text-pink">· {saveError}</span> : null}
               {showErrors && invalid.length > 0 ? (
                 <span className="ml-2 text-pink">· fix {invalid.length} highlighted {invalid.length === 1 ? "row" : "rows"}</span>
               ) : null}

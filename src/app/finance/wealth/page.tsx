@@ -21,7 +21,7 @@ import { depositTermsOf, isDepositType, summarizeDeposit } from "@/lib/deposits"
 import { requireModule } from "@/lib/moduleSettings";
 import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
 import { financeHref, formatMonthLabel, resolveMonth } from "@/lib/financeView";
-import { CURRENCIES, formatDateShort, formatMoney, sumByCurrency } from "@/lib/format";
+import { CURRENCIES, formatDateShort, formatMoney, sumByCurrency, type CurrencyTotals } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +58,10 @@ export default async function WealthPage({
     db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) }),
   ]);
   const eurToInr = settings?.eurToInr ? Number(settings.eurToInr) : null;
+  // Everything is shown in INR: with a saved rate, EUR figures are folded into
+  // the INR side. Without one they stay apart (and the split leaves them out).
+  const inINR = (totals: CurrencyTotals): CurrencyTotals =>
+    eurToInr ? { INR: totals.INR + totals.EUR * eurToInr, EUR: 0 } : totals;
 
   const selectedSnapshot = snapshots.find((snapshot) => snapshot.month === selectedMonth);
   const selectedRows = allSnapshotRows.filter((row) => row.month === selectedMonth);
@@ -75,18 +79,21 @@ export default async function WealthPage({
   );
   const returns = asOfSnapshot
     ? {
-        invested: sumByCurrency(investmentRows, (r) => r.investedAmount, (r) => r.currency),
-        present: sumByCurrency(investmentRows, (r) => r.currentValue, (r) => r.currency),
+        invested: inINR(sumByCurrency(investmentRows, (r) => r.investedAmount, (r) => r.currency)),
+        present: inINR(sumByCurrency(investmentRows, (r) => r.currentValue, (r) => r.currency)),
         date: asOfSnapshot.snapshotDate,
       }
     : null;
+  // EUR holdings join the split at the saved rate; with no rate they are left out, and the label says so.
+  const toInr = (row: { currency: string }) => (row.currency === "EUR" ? eurToInr : 1);
   const allocationRows = investmentRows
-    .filter((row) => row.currency === "INR")
+    .filter((row) => toInr(row) !== null)
     .map((row) => ({
       type: row.accountType,
-      invested: Number(row.investedAmount),
-      present: Number(row.currentValue),
+      invested: Number(row.investedAmount) * toInr(row)!,
+      present: Number(row.currentValue) * toInr(row)!,
     }));
+  const eurLeftOut = !eurToInr && investmentRows.some((row) => row.currency === "EUR");
 
   // How net worth moved between the last two snapshots.
   const worthIn = (month: string) =>
@@ -97,7 +104,7 @@ export default async function WealthPage({
     const now = worthIn(latestSnapshot.month);
     const before = worthIn(previousSnapshot.month);
     change = {
-      totals: { INR: now.INR - before.INR, EUR: now.EUR - before.EUR },
+      totals: inINR({ INR: now.INR - before.INR, EUR: now.EUR - before.EUR }),
       from: previousSnapshot.snapshotDate,
       to: latestSnapshot.snapshotDate,
     };
@@ -201,7 +208,6 @@ export default async function WealthPage({
   });
 
   const hasGrowth = growthSeries.some(({ points }) => points.length > 0);
-  const holds = (currency: string) => accounts.some((a) => a.currency === currency);
   const sections = [
     { href: "#overview", label: "Overview" },
     { href: "#portfolio", label: "Portfolio" },
@@ -249,7 +255,7 @@ export default async function WealthPage({
           <WealthSummary
             totals={sumByCurrency(accounts, (a) => a.balance, (a) => a.currency)}
             eurToInr={eurToInr}
-            rateEditor={holds("EUR") && holds("INR") ? <EurRateForm rate={eurToInr} /> : null}
+            rateEditor={<EurRateForm rate={eurToInr} />}
             change={change}
             returns={returns}
             monthLabel={monthLabel}
@@ -269,12 +275,16 @@ export default async function WealthPage({
             <AllocationCharts
               rows={allocationRows}
               currency="INR"
-              monthLabel={
+              monthLabel={`${
                 asOfSnapshot.month === selectedMonth ? monthLabel : `${formatMonthLabel(asOfSnapshot.month)} (latest)`
-              }
+              }${eurLeftOut ? " · EUR savings left out until you add a € → ₹ rate" : ""}`}
             />
           ) : (
-            <EmptyState>Save a monthly snapshot with INR savings to see how your portfolio is split.</EmptyState>
+            <EmptyState>
+              {eurLeftOut
+                ? "Your savings are in EUR: add a € → ₹ rate above to see how your portfolio is split."
+                : "Save a monthly snapshot to see how your portfolio is split."}
+            </EmptyState>
           )}
         </div>
 

@@ -167,7 +167,11 @@ export const financeEntries = pgTable("finance_entries", {
   type: financeEntryType("type").notNull(),
   source: varchar("source", { length: 200 }).notNull(),
   category: varchar("category", { length: 100 }).notNull().default("Other"),
+  // Always INR, so every total adds this column. A EUR entry is converted with
+  // the user's EUR→INR rate when it is logged and keeps that value afterwards.
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"), // what was entered: "INR" | "EUR"
+  originalAmount: numeric("original_amount", { precision: 14, scale: 2 }), // the EUR figure; null for INR entries
   notes: text("notes"),
   // Free-form labels (e.g. a trip name) to total spending across months/categories.
   tags: text("tags").array().notNull().default([]),

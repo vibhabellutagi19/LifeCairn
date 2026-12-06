@@ -20,7 +20,7 @@ const NAV_ITEMS: { href: string; label: string; emoji: string; module?: ModuleKe
   { href: "/profile", label: "Profile", emoji: "👤" },
 ];
 
-export function Sidebar({ disabledModules }: { disabledModules: ModuleKey[] }) {
+export function Sidebar({ disabledModules, period }: { disabledModules: ModuleKey[]; period: string }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -71,7 +71,7 @@ export function Sidebar({ disabledModules }: { disabledModules: ModuleKey[] }) {
           <span className="min-w-0">
             <span className="block truncate font-display text-xl font-bold tracking-tight">LIFECAIRN</span>
             <span className="block text-[10px] font-semibold uppercase tracking-widest text-muted">
-              Oct &rarr; Dec 2026
+              {period}
             </span>
           </span>
         </Link>
@@ -142,7 +142,7 @@ export function Sidebar({ disabledModules }: { disabledModules: ModuleKey[] }) {
               <span className="min-w-0">
                 <span className="block font-display text-2xl font-bold tracking-tight">LIFECAIRN</span>
                 <span className="mt-1 block text-xs font-semibold uppercase tracking-widest text-muted">
-                  Oct &rarr; Dec 2026
+                  {period}
                 </span>
               </span>
             </Link>

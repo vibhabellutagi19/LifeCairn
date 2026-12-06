@@ -7,7 +7,7 @@ import { QuickExpense } from "@/components/QuickExpense";
 import { createFinanceEntry } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES, categoryColor, matchMerchant, type Merchant } from "@/lib/financeCategories";
 import { parseEntry } from "@/lib/telegram/parse";
-import { formatEUR } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 
 export const ONE_LINE_INPUT_ID = "one-line-log";
 
@@ -18,7 +18,7 @@ function chipDate(iso: string, today: string) {
 
 /**
  * Log an expense in one line, the same way as the Telegram bot:
- * "12.50 Lidl #trip yesterday". What it understood shows as chips before
+ * "250 Swiggy #trip yesterday" ("€12 Lidl" for euros). What it understood shows as chips before
  * saving; the category can be changed there. "Use the form" switches to the
  * field-by-field Quick log.
  */
@@ -40,12 +40,13 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
 
   const submit = () => {
     if (!entry) {
-      setError(parsed && !parsed.ok ? parsed.error : "Type an amount and what it was, like 12.50 Lidl.");
+      setError(parsed && !parsed.ok ? parsed.error : "Type an amount and what it was, like 250 Swiggy.");
       return;
     }
     const form = new FormData();
     form.set("type", "expense");
     form.set("amount", String(entry.amount));
+    form.set("currency", entry.currency);
     form.set("source", entry.source);
     form.set("category", shownCategory);
     form.set("date", entry.date);
@@ -57,7 +58,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
         return;
       }
       setError(null);
-      setAdded(`${formatEUR(entry.amount)} · ${entry.source}`);
+      setAdded(`${formatMoney(entry.amount, entry.currency)} · ${entry.source}`);
       setText("");
       setCategory(null);
       document.getElementById(ONE_LINE_INPUT_ID)?.focus();
@@ -99,7 +100,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
             setError(null);
             setAdded(null);
           }}
-          placeholder="12.50 Lidl #trip yesterday"
+          placeholder="250 Swiggy #trip yesterday"
           autoComplete="off"
           enterKeyHint="send"
           aria-describedby={helpId}
@@ -115,7 +116,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
         {entry ? (
           <>
             <span className="text-xs font-semibold text-muted">Reads as</span>
-            <span className={chip}>{formatEUR(entry.amount)}</span>
+            <span className={chip}>{formatMoney(entry.amount, entry.currency)}</span>
             <span className={clsx(chip, "max-w-[12rem] truncate")}>{entry.source}</span>
             <label className={clsx(chip, "flex items-center gap-1.5 py-0.5 pr-1")}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(shownCategory) }} />
@@ -145,7 +146,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
           <span className="text-xs font-bold text-green">✓ Added {added}</span>
         ) : (
           <span className="text-xs font-semibold text-muted">
-            Amount, what, then optional <b>#tags</b> and a day: <b>yesterday</b>, <b>fri</b>, <b>3/11</b>.
+            Amount (<b>€12</b> for euros), what, then optional <b>#tags</b> and a day: <b>yesterday</b>, <b>fri</b>, <b>3/11</b>.
           </span>
         )}
       </div>

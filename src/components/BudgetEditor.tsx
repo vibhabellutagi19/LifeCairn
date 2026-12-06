@@ -61,7 +61,7 @@ export function BudgetEditor({ budgets }: { budgets: Record<string, number> }) {
                 <Input
                   name={`budget-${category}`}
                   inputMode="decimal"
-                  placeholder="€ —"
+                  placeholder="₹ —"
                   defaultValue={budgets[category] !== undefined ? String(budgets[category]) : ""}
                   className="min-w-0"
                 />

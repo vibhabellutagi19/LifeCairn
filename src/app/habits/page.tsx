@@ -12,6 +12,7 @@ import { loadHabits } from "@/lib/habitData";
 import { goalProgress } from "@/lib/habitGoals";
 import { habitIcon } from "@/lib/habitLook";
 import { rewardState } from "@/lib/habitRewards";
+import { resolveMonth } from "@/lib/financeView";
 import { currentMonthKey, daysInMonthISO, monthRangeISO, shiftMonthKey, todayISO } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +30,8 @@ export default async function HabitsPage({
   const { month: monthParam } = await searchParams;
   const today = todayISO();
   const thisMonth = currentMonthKey();
-  const monthKey = monthParam || thisMonth;
+  // An unknown ?month= falls back to this month rather than crashing date-fns.
+  const monthKey = resolveMonth(monthParam);
   const monthDays = daysInMonthISO(monthKey);
   const range = monthRangeISO(monthKey);
   const elapsedDaysInMonth =

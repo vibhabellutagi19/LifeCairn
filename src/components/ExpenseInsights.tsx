@@ -4,7 +4,7 @@ import { Card, EmptyState } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { BudgetEditor } from "@/components/BudgetEditor";
 import { OTHER_CATEGORY_COLOR, categoryColor, hasOwnColor } from "@/lib/financeCategories";
-import { formatEUR } from "@/lib/format";
+import { formatINR } from "@/lib/format";
 
 type CategoryTotal = { category: string; total: number };
 
@@ -55,14 +55,14 @@ function Donut({ items, total }: { items: CategoryTotal[]; total: number }) {
               strokeDasharray={`${dash} ${circumference - dash}`}
               strokeDashoffset={-offsets[i]}
             >
-              <title>{`${slice.label}: ${formatEUR(slice.value)}`}</title>
+              <title>{`${slice.label}: ${formatINR(slice.value)}`}</title>
             </circle>
           );
         })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="text-[10px] font-bold uppercase tracking-widest text-muted">Spent</span>
-        <span className="font-display text-xl font-bold">{formatEUR(total)}</span>
+        <span className="font-display text-xl font-bold">{formatINR(total)}</span>
       </div>
     </div>
   );
@@ -141,7 +141,7 @@ export function ExpenseBreakdown({
                 >
                   <span className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: categoryColor(category) }} />
                   <p className="truncate pl-1 text-xs font-bold uppercase tracking-wide text-muted">{category}</p>
-                  <p className="pl-1 font-display text-lg font-bold">{formatEUR(value)}</p>
+                  <p className="pl-1 font-display text-lg font-bold">{formatINR(value)}</p>
                   {budget !== undefined ? (
                     <div className="pl-1">
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-background" aria-hidden>
@@ -152,8 +152,8 @@ export function ExpenseBreakdown({
                       </div>
                       <p className={clsx("mt-1 text-xs font-bold", isOver ? "text-pink" : "text-muted")}>
                         {isOver
-                          ? `✕ ${formatEUR(value - budget)} over`
-                          : `${formatEUR(budget - value)} left of ${formatEUR(budget)}`}
+                          ? `✕ ${formatINR(value - budget)} over`
+                          : `${formatINR(budget - value)} left of ${formatINR(budget)}`}
                       </p>
                     </div>
                   ) : (

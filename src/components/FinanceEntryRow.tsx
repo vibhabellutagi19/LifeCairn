@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { Button, Input, Select } from "@/components/ui";
 import { deleteFinanceEntry, updateFinanceEntry } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
-import { formatDateShort, formatEUR } from "@/lib/format";
+import { formatDateShort, formatEUR, formatINR } from "@/lib/format";
 
 export function FinanceEntryRow({
   id,
@@ -15,6 +15,8 @@ export function FinanceEntryRow({
   category,
   tags = [],
   amount,
+  currency = "INR",
+  originalAmount = null,
   notes,
 }: {
   id: number;
@@ -23,9 +25,14 @@ export function FinanceEntryRow({
   source: string;
   category?: string;
   tags?: string[];
+  /** Always INR. */
   amount: string;
+  /** What was entered; a EUR entry also keeps the euro figure. */
+  currency?: string;
+  originalAmount?: string | null;
   notes: string | null;
 }) {
+  const isEuro = currency === "EUR" && originalAmount !== null;
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -72,9 +79,10 @@ export function FinanceEntryRow({
             </span>
           ) : null}
         </span>
-        <span className={clsx("shrink-0 font-bold", type === "income" ? "text-green" : "text-pink")}>
+        <span className={clsx("shrink-0 text-right font-bold", type === "income" ? "text-green" : "text-pink")}>
           {type === "income" ? "+" : "-"}
-          {formatEUR(amount)}
+          {formatINR(amount)}
+          {isEuro ? <span className="block text-[11px] font-semibold text-muted">{formatEUR(originalAmount)}</span> : null}
         </span>
         <span className="sr-only">, edit</span>
       </button>
@@ -120,8 +128,25 @@ export function FinanceEntryRow({
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className={label}>Amount (€)</label>
-                <Input name="amount" defaultValue={amount} inputMode="decimal" required />
+                <label className={label}>Amount</label>
+                <div className="flex gap-2">
+                  <Select name="currency" aria-label="Currency" defaultValue={isEuro ? "EUR" : "INR"} className="!w-auto">
+                    <option value="INR">₹</option>
+                    <option value="EUR">€</option>
+                  </Select>
+                  <Input
+                    name="amount"
+                    defaultValue={isEuro ? originalAmount : amount}
+                    inputMode="decimal"
+                    className="min-w-0"
+                    required
+                  />
+                </div>
+                {isEuro ? (
+                  <p className="mt-1 text-[11px] font-semibold text-muted">
+                    Saved as {formatINR(amount)}. Change the amount to convert again at today&rsquo;s rate.
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label className={label}>Date</label>

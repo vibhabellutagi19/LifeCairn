@@ -55,8 +55,8 @@ export function QuickExpense({ defaultDate, merchants }: { defaultDate: string; 
       <Input
         name="amount"
         inputMode="decimal"
-        placeholder="€ 0.00"
-        aria-label="Amount in euros"
+        placeholder="₹ 0.00"
+        aria-label="Amount"
         aria-invalid={error ? true : undefined}
         className="font-display text-lg"
         required
@@ -95,7 +95,11 @@ export function QuickExpense({ defaultDate, merchants }: { defaultDate: string; 
         {isPending ? "Adding..." : "Log it"}
       </Button>
 
-      <div className={moreOpen ? "col-span-full grid grid-cols-1 gap-2 sm:grid-cols-2" : "hidden"}>
+      <div className={moreOpen ? "col-span-full grid grid-cols-1 gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]" : "hidden"}>
+        <Select name="currency" aria-label="Currency" defaultValue="INR">
+          <option value="INR">₹ INR</option>
+          <option value="EUR">€ EUR</option>
+        </Select>
         <Input name="tags" placeholder="Tags, e.g. goa-trip, work" aria-label="Tags (comma separated)" />
         <Input name="notes" placeholder="Note (optional)" aria-label="Note" />
       </div>

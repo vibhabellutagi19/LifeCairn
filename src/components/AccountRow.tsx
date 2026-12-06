@@ -46,6 +46,7 @@ export function SavingAccountControls({
   const [typeValue, setTypeValue] = useState(type);
   const [currencyValue, setCurrencyValue] = useState(currency);
   const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   const dirty = nameValue.trim() !== name || typeValue !== type || currencyValue !== currency;
 
   if (!isEditing) {
@@ -119,14 +120,28 @@ export function SavingAccountControls({
           formData.set("balance", balance);
           formData.set("currency", currencyValue);
           startTransition(async () => {
-            await updateSaving(id, formData);
+            const result = await updateSaving(id, formData);
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            setError(null);
             setIsEditing(false);
           });
         }}
       >
         {isPending ? "Saving..." : "Save"}
       </Button>
-      <Button type="button" size="sm" variant="ghost" disabled={isPending} onClick={() => setIsEditing(false)}>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        disabled={isPending}
+        onClick={() => {
+          setError(null);
+          setIsEditing(false);
+        }}
+      >
         Cancel
       </Button>
       <button
@@ -143,6 +158,11 @@ export function SavingAccountControls({
       >
         Delete
       </button>
+      {error ? (
+        <p role="alert" className="basis-full text-xs font-bold text-pink">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

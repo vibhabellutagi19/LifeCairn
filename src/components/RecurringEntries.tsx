@@ -6,7 +6,7 @@ import { Button, Input, Select } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { addRecurringForMonth, createRecurring, deleteRecurring } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
-import { formatEUR } from "@/lib/format";
+import { formatINR } from "@/lib/format";
 
 export type RecurringItem = {
   id: number;
@@ -70,8 +70,8 @@ export function RecurringEntries({
       {due.length > 0 ? (
         <p className="mb-2 text-xs font-semibold text-muted">
           Still to add for {monthLabel}:
-          {dueOut > 0 ? <b className="text-pink"> −{formatEUR(dueOut)}</b> : null}
-          {dueIn > 0 ? <b className="text-green"> +{formatEUR(dueIn)}</b> : null}
+          {dueOut > 0 ? <b className="text-pink"> −{formatINR(dueOut)}</b> : null}
+          {dueIn > 0 ? <b className="text-green"> +{formatINR(dueIn)}</b> : null}
         </p>
       ) : null}
 
@@ -96,7 +96,7 @@ export function RecurringEntries({
               </div>
               <span className={clsx("shrink-0 text-sm font-bold", item.type === "income" ? "text-green" : "text-pink")}>
                 {item.type === "income" ? "+" : "−"}
-                {formatEUR(item.amount)}
+                {formatINR(item.amount)}
               </span>
               {!item.added ? (
                 <button
@@ -166,7 +166,7 @@ export function RecurringEntries({
             ))}
           </div>
           <Input name="source" placeholder={type === "income" ? "e.g. Salary" : "e.g. Rent"} aria-label="Name" className="col-span-2 @2xl:col-span-1" required />
-          <Input name="amount" inputMode="decimal" placeholder="€ 0.00" aria-label="Amount" required />
+          <Input name="amount" inputMode="decimal" placeholder="₹ 0.00" aria-label="Amount" required />
           {type === "expense" ? (
             <Select name="category" aria-label="Category" defaultValue="Housing">
               {EXPENSE_CATEGORIES.map((c) => (

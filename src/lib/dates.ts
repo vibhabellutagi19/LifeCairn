@@ -2,9 +2,11 @@ import {
   addDays,
   eachDayOfInterval,
   endOfMonth,
+  endOfQuarter,
   endOfWeek,
   format,
   startOfMonth,
+  startOfQuarter,
   startOfWeek,
 } from "date-fns";
 
@@ -52,4 +54,17 @@ export function shiftMonthKey(monthKey: string, months: number) {
   const d = new Date(`${monthKey}-01T00:00:00`);
   d.setMonth(d.getMonth() + months);
   return format(d, "yyyy-MM");
+}
+
+/** True for a real calendar date in yyyy-MM-dd form (rejects 2026-02-30). */
+export function isISODate(value: string | undefined): value is string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value ?? "")) return false;
+  const [year, month, day] = value!.split("-").map(Number);
+  const parsed = new Date(year, month - 1, day);
+  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
+}
+
+/** The quarter a date falls in, e.g. "Oct → Dec 2026". */
+export function quarterLabel(date = new Date()) {
+  return `${format(startOfQuarter(date), "MMM")} → ${format(endOfQuarter(date), "MMM yyyy")}`;
 }

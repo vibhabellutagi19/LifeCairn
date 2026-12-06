@@ -16,8 +16,9 @@ import {
 import { Badge, Card } from "@/components/ui";
 import { getDisabledModules, requireModule } from "@/lib/moduleSettings";
 import type { ModuleKey } from "@/lib/modules";
-import { formatDateShort, formatEUR } from "@/lib/format";
-import { currentMonthKey, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
+import { formatDateShort, formatINR } from "@/lib/format";
+import { currentMonthKey, isISODate, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
+import { resolveMonth } from "@/lib/financeView";
 import { clsx } from "clsx";
 
 export const dynamic = "force-dynamic";
@@ -185,9 +186,11 @@ export default async function ReviewPage({
   const { period: periodParam, anchor: anchorParam } = await searchParams;
   const period = periodParam === "month" ? "month" : "week";
   const today = todayISO();
-  const monthKey = anchorParam && period === "month" ? anchorParam : currentMonthKey();
+  // A malformed ?anchor= falls back to the current period instead of crashing date-fns.
+  const monthKey = period === "month" ? resolveMonth(anchorParam) : currentMonthKey();
+  const weekAnchor = isISODate(anchorParam) ? anchorParam : today;
 
-  const range = period === "week" ? weekRangeISO(anchorParam || today) : monthRangeISO(monthKey);
+  const range = period === "week" ? weekRangeISO(weekAnchor) : monthRangeISO(monthKey);
   const previous =
     period === "week"
       ? weekRangeISO(shiftDateISO(range.start, -7))
@@ -434,15 +437,15 @@ export default async function ReviewPage({
 
         {on("finance") ? (
         <AreaCard emoji="💰" title="Money" href="/finance" accent="border-t-green">
-          <p className={clsx("font-display text-4xl font-bold", now.money.net < 0 && "text-pink")}>{formatEUR(now.money.net)}</p>
+          <p className={clsx("font-display text-4xl font-bold", now.money.net < 0 && "text-pink")}>{formatINR(now.money.net)}</p>
           <p className="text-sm font-semibold text-muted">net cash flow</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-xl border-2 border-ink/10 bg-green/10 p-3">
-              <p className="font-display text-xl font-bold text-green">+{formatEUR(now.money.income)}</p>
+              <p className="font-display text-xl font-bold text-green">+{formatINR(now.money.income)}</p>
               <p className="text-[11px] font-semibold text-muted">income</p>
             </div>
             <div className="rounded-xl border-2 border-ink/10 bg-pink/10 p-3">
-              <p className="font-display text-xl font-bold text-pink">−{formatEUR(now.money.expense)}</p>
+              <p className="font-display text-xl font-bold text-pink">−{formatINR(now.money.expense)}</p>
               <p className="text-[11px] font-semibold text-muted">expenses</p>
             </div>
           </div>

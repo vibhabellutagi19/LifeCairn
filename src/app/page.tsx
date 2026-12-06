@@ -29,18 +29,12 @@ import { getPendingInvites } from "@/lib/circleAccess";
 import type { ModuleKey } from "@/lib/modules";
 import { isActiveOnDate, rankFocusTasks } from "@/lib/focusNext";
 import { computeHabitStats } from "@/lib/habitStats";
-import { currentMonthKey, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
-import { formatCurrencyTotals, formatDateLong, formatDateShort, formatEUR, sumByCurrency } from "@/lib/format";
+import { currentMonthKey, isISODate, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
+import { formatCurrencyTotals, formatDateLong, formatDateShort, formatINR, sumByCurrency } from "@/lib/format";
 import { isOpenTask } from "@/lib/taskStatus";
+import { eurToInrRate } from "@/lib/entryMoney";
 
 export const dynamic = "force-dynamic";
-
-function isISODate(value: string | undefined): value is string {
-  if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(value ?? "")) return false;
-  const [year, month, day] = value!.split("-").map(Number);
-  const parsed = new Date(year, month - 1, day);
-  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day;
-}
 
 const STAT_COLS: Record<number, string> = {
   1: "min-[420px]:grid-cols-1",
@@ -82,6 +76,7 @@ export default async function DashboardPage({
     activeHabits,
     allHabitLogs,
     leftoverTasks,
+    eurToInr,
   ] = await Promise.all([
     db
       .select()
@@ -138,6 +133,7 @@ export default async function DashboardPage({
         )
       )
       .orderBy(tasks.date, tasks.sortOrder, tasks.id),
+    eurToInrRate(userId),
   ]);
 
   // Switched-off modules contribute nothing to the dashboard.
@@ -163,11 +159,10 @@ export default async function DashboardPage({
   const completedCount =
     selectedTasks.filter((task) => task.completed).length +
     selectedProjectTasks.filter((task) => task.status === "done").length;
-  const totalBalance = sumByCurrency(
-    accounts.filter((saving) => saving.type !== "cash"),
-    (saving) => saving.balance,
-    (saving) => saving.currency
-  );
+  // Net worth, as the Wealth page shows it: every saving (emergency fund
+  // included), EUR folded into INR at the saved rate.
+  const worth = sumByCurrency(accounts, (saving) => saving.balance, (saving) => saving.currency);
+  const netWorth = eurToInr ? { INR: worth.INR + worth.EUR * eurToInr, EUR: 0 } : worth;
   const monthIncomeTotal = Number(monthIncome[0]?.total ?? 0);
   const habitRows = activeHabitsToday.map((h) => {
     const dates = allHabitLogs.filter((l) => l.habitId === h.id).map((l) => l.date);
@@ -592,12 +587,12 @@ export default async function DashboardPage({
               <span aria-hidden className="home-emoji rounded-full bg-blue/10 p-2 text-3xl">💰</span>
             </div>
             <div className="mt-7">
-              <p className="text-xs font-bold uppercase tracking-wide text-muted">Total savings</p>
-              <p className="font-display text-3xl font-bold">{formatCurrencyTotals(totalBalance)}</p>
+              <p className="text-xs font-bold uppercase tracking-wide text-muted">Net worth</p>
+              <p className="font-display text-3xl font-bold">{formatCurrencyTotals(netWorth)}</p>
             </div>
             <div className="my-5 h-px bg-ink/15" />
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Income this month</p>
-            <p className="font-display text-2xl font-bold text-blue">{formatEUR(monthIncomeTotal)}</p>
+            <p className="font-display text-2xl font-bold text-blue">{formatINR(monthIncomeTotal)}</p>
             <Link
               href="/finance"
               className="brut-border brut-shadow-sm brut-press mt-6 inline-flex items-center gap-2 rounded-full bg-blue px-4 py-2 text-sm font-bold text-white"

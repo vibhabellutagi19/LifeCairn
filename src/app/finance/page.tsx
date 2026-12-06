@@ -28,7 +28,7 @@ import { FinanceEntryModal } from "@/components/FinanceEntryModal";
 import { FinanceEntryRow } from "@/components/FinanceEntryRow";
 import { currentMonthKey, daysInMonthISO, monthRangeISO, shiftMonthKey, todayISO } from "@/lib/dates";
 import { EXPENSE_CATEGORIES, categoryColor, isExpenseCategory, type Merchant } from "@/lib/financeCategories";
-import { CURRENCIES, formatDateLong, formatDateShort, formatEUR, formatMoney, sumByCurrency } from "@/lib/format";
+import { CURRENCIES, formatDateLong, formatDateShort, formatINR, formatMoney, sumByCurrency } from "@/lib/format";
 import { financeHref, formatMonthLabel, resolveMonth } from "@/lib/financeView";
 import { depositTermsOf, summarizeDeposit } from "@/lib/deposits";
 
@@ -256,7 +256,9 @@ export default async function FinancePage({
   const categoryHref = (cat: string | null) => filterHref({ cat });
 
   // Wealth teaser: everything saved (emergency funds included), per currency.
-  const netWorth = sumByCurrency(accounts, (a) => a.balance, (a) => a.currency);
+  // EUR is folded into INR at the saved rate, as on the Wealth page and Dashboard.
+  const worth = sumByCurrency(accounts, (a) => a.balance, (a) => a.currency);
+  const netWorth = eurToInr ? { INR: worth.INR + worth.EUR * eurToInr, EUR: 0 } : worth;
   const netWorthCurrencies = CURRENCIES.filter((c) => netWorth[c] !== 0);
   // The next deposit to mature (a matured one still waiting to be renewed counts first).
   const nextMaturity = accounts
@@ -328,12 +330,7 @@ export default async function FinancePage({
       >
         <a href="#cash-flow" className={sectionLink}><span className="text-blue">01</span> Cash flow</a>
         <a href="#spending" className={sectionLink}><span className="text-pink">02</span> Spending</a>
-        <Link
-          href={wealthHref}
-          className="brut-border brut-shadow-sm ml-1 rounded-md bg-orange px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-white hover:opacity-90"
-        >
-          See wealth →
-        </Link>
+        <a href="#wealth" className={sectionLink}><span className="text-orange">03</span> Wealth</a>
       </FinanceMonthBar>
 
       {/* 01 · Cash flow */}
@@ -378,7 +375,10 @@ export default async function FinancePage({
                       <span className="min-w-0 flex-1 truncate font-semibold">{entry.source}</span>
                       <span className={`shrink-0 font-bold ${entry.type === "income" ? "text-green" : "text-pink"}`}>
                         {entry.type === "income" ? "+" : "−"}
-                        {formatEUR(entry.amount)}
+                        {formatINR(entry.amount)}
+                        {entry.currency === "EUR" && entry.originalAmount ? (
+                          <span className="ml-1 text-[11px] font-semibold text-muted">({formatMoney(entry.originalAmount, "EUR")})</span>
+                        ) : null}
                       </span>
                     </li>
                   ))}
@@ -405,8 +405,25 @@ export default async function FinancePage({
               <RecurringEntries month={selectedMonth} monthLabel={monthLabel} items={recurringItems} />
             </Card>
           </div>
-          <TrendBars months={trendMonths} selectedMonth={selectedMonth} />
-          <YearSummary year={year} months={yearMonths} selectedMonth={selectedMonth} />
+          {/* Folded away by default: the page is long, and these are for the occasional look back. */}
+          <details className="group/trends brut-border rounded-lg bg-surface">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 hover:bg-yellow/30 sm:px-5 [&::-webkit-details-marker]:hidden">
+              <span>
+                <span className="block font-display text-lg font-bold">Trends</span>
+                <span className="block text-xs font-semibold text-muted">Last six months, and {year} month by month</span>
+              </span>
+              <span
+                aria-hidden
+                className="brut-border flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface text-xs font-bold transition-transform group-open/trends:rotate-180"
+              >
+                ▼
+              </span>
+            </summary>
+            <div className="space-y-4 border-t-3 border-ink p-3 sm:p-4">
+              <TrendBars months={trendMonths} selectedMonth={selectedMonth} />
+              <YearSummary year={year} months={yearMonths} selectedMonth={selectedMonth} />
+            </div>
+          </details>
         </div>
       </section>
 
@@ -529,7 +546,7 @@ export default async function FinancePage({
                       }`}
                     >
                       #{tag}
-                      <span className={activeTag === tag ? "text-white/80" : "text-muted"}>{formatEUR(total)}</span>
+                      <span className={activeTag === tag ? "text-white/80" : "text-muted"}>{formatINR(total)}</span>
                     </Link>
                   ))}
                 </div>
@@ -541,7 +558,7 @@ export default async function FinancePage({
                         #{activeTag} · {shownExpenses.length} {shownExpenses.length === 1 ? "expense" : "expenses"} ·{" "}
                         {expense > 0 ? Math.round((shownTotal / expense) * 100) : 0}% of {monthLabel}
                       </p>
-                      <p className="font-display text-xl font-bold text-pink">{formatEUR(shownTotal)}</p>
+                      <p className="font-display text-xl font-bold text-pink">{formatINR(shownTotal)}</p>
                     </div>
                     <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-surface" aria-hidden>
                       {activeTagCategories.map(({ category, total }) => (
@@ -557,7 +574,7 @@ export default async function FinancePage({
                         <li key={category} className="flex items-center gap-1.5 text-xs">
                           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(category) }} />
                           <span className="font-bold uppercase text-muted">{category}</span>
-                          <span className="font-bold">{formatEUR(total)}</span>
+                          <span className="font-bold">{formatINR(total)}</span>
                         </li>
                       ))}
                     </ul>
@@ -578,9 +595,9 @@ export default async function FinancePage({
                   </p>
                   {searchResults.length > 0 ? (
                     <p className="font-display text-xl font-bold">
-                      {searchExpenses.length > 0 ? <span className="text-pink">−{formatEUR(sumAmounts(searchExpenses))}</span> : null}
+                      {searchExpenses.length > 0 ? <span className="text-pink">−{formatINR(sumAmounts(searchExpenses))}</span> : null}
                       {searchExpenses.length > 0 && searchIncome.length > 0 ? " · " : null}
-                      {searchIncome.length > 0 ? <span className="text-green">+{formatEUR(sumAmounts(searchIncome))}</span> : null}
+                      {searchIncome.length > 0 ? <span className="text-green">+{formatINR(sumAmounts(searchIncome))}</span> : null}
                     </p>
                   ) : null}
                 </div>
@@ -592,7 +609,7 @@ export default async function FinancePage({
                           {formatMonthLabel(month)}
                         </Link>
                         <span className="text-sm font-bold text-pink">
-                          {formatEUR(sumAmounts(rows.filter((row) => row.type === "expense")))}
+                          {formatINR(sumAmounts(rows.filter((row) => row.type === "expense")))}
                         </span>
                       </div>
                       <div className="space-y-2">
@@ -606,6 +623,8 @@ export default async function FinancePage({
                             category={entry.category}
                             tags={entry.tags}
                             amount={entry.amount}
+                            currency={entry.currency}
+                            originalAmount={entry.originalAmount}
                             notes={entry.notes}
                           />
                         ))}
@@ -622,7 +641,7 @@ export default async function FinancePage({
                       <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-pink" />
                       Expenses
                     </h4>
-                    <span className="font-display font-bold">{formatEUR(shownTotal)}</span>
+                    <span className="font-display font-bold">{formatINR(shownTotal)}</span>
                   </div>
                   {shownExpenses.length === 0 ? (
                     <EmptyState>{filtering ? "No expenses match this filter." : `No expenses logged for ${monthLabel}.`}</EmptyState>
@@ -632,7 +651,7 @@ export default async function FinancePage({
                         <div key={day}>
                           <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1 text-xs font-bold uppercase tracking-wide text-muted">
                             <span>{formatDateLong(day)}</span>
-                            <span>{formatEUR(sumAmounts(rows))}</span>
+                            <span>{formatINR(sumAmounts(rows))}</span>
                           </div>
                           <div className="space-y-2">
                             {rows.map((entry) => (
@@ -645,6 +664,8 @@ export default async function FinancePage({
                                 category={entry.category}
                                 tags={entry.tags}
                                 amount={entry.amount}
+                                currency={entry.currency}
+                                originalAmount={entry.originalAmount}
                                 notes={entry.notes}
                               />
                             ))}
@@ -661,7 +682,7 @@ export default async function FinancePage({
                       <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-blue" />
                       Income
                     </h4>
-                    <span className="font-display font-bold">{formatEUR(income)}</span>
+                    <span className="font-display font-bold">{formatINR(income)}</span>
                   </div>
                   {incomeEntries.length === 0 ? (
                     <EmptyState>No income logged for {monthLabel}.</EmptyState>
@@ -675,6 +696,8 @@ export default async function FinancePage({
                           type={entry.type}
                           source={entry.source}
                           amount={entry.amount}
+                          currency={entry.currency}
+                          originalAmount={entry.originalAmount}
                           notes={entry.notes}
                         />
                       ))}
@@ -711,11 +734,6 @@ export default async function FinancePage({
                   .map((c) => formatMoney(netWorth[c], c))
                   .join(" · ")}
               </p>
-              {eurToInr && netWorthCurrencies.length > 1 ? (
-                <p className="private-value text-xs font-bold text-muted">
-                  ≈ {formatMoney(netWorth.INR + netWorth.EUR * eurToInr, "INR")} all together
-                </p>
-              ) : null}
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Latest snapshot</p>

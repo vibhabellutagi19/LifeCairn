@@ -16,6 +16,7 @@ import {
 import { EXPENSE_CATEGORIES, isExpenseCategory, parseTags } from "@/lib/financeCategories";
 import { requireUserId } from "@/lib/auth";
 import { isCurrency } from "@/lib/format";
+import { entryMoney, eurToInrRate, type EntryMoney } from "@/lib/entryMoney";
 import { monthRangeISO } from "@/lib/dates";
 import { isDepositType, isInterestPayout } from "@/lib/deposits";
 import { canContribute } from "@/lib/contributions";
@@ -92,14 +93,16 @@ function contributionFromForm(formData: FormData, type: string) {
 export async function createSaving(formData: FormData) {
   const userId = await requireUserId();
   const name = String(formData.get("name") || "").trim();
-  if (!name) return;
+  if (!name) return { ok: false as const, error: "Give the saving a name." };
   const typeRaw = String(formData.get("type") || "other");
-  if (!isSavingType(typeRaw)) return;
+  if (!isSavingType(typeRaw)) return { ok: false as const, error: "Pick a type of saving." };
   const balanceRaw = String(formData.get("balance") || "").replaceAll(",", "").trim();
   const balance = Number(balanceRaw);
-  if (!balanceRaw || !Number.isFinite(balance) || balance < 0) return;
+  if (!balanceRaw || !Number.isFinite(balance) || balance < 0) {
+    return { ok: false as const, error: "The balance should be a plain number, like 150000." };
+  }
   const currency = String(formData.get("currency") || "INR");
-  if (!isCurrency(currency)) return;
+  if (!isCurrency(currency)) return { ok: false as const, error: "Pick INR or EUR." };
   const terms = depositTermsFromForm(formData, typeRaw);
   if (!terms) {
     return {
@@ -123,18 +126,21 @@ export async function createSaving(formData: FormData) {
     ...contribution,
   });
   revalidateAll();
+  return { ok: true as const };
 }
 
 export async function updateSaving(id: number, formData: FormData) {
   const userId = await requireUserId();
   const name = String(formData.get("name") || "").trim();
-  if (!name) return;
+  if (!name) return { ok: false as const, error: "Give the saving a name." };
   const typeRaw = String(formData.get("type") || "other");
-  if (!isSavingType(typeRaw)) return;
+  if (!isSavingType(typeRaw)) return { ok: false as const, error: "Pick a type of saving." };
   const balance = Number(String(formData.get("balance") || "").replaceAll(",", "").trim());
-  if (!Number.isFinite(balance) || balance < 0) return;
+  if (!Number.isFinite(balance) || balance < 0) {
+    return { ok: false as const, error: "The balance should be a plain number, like 150000." };
+  }
   const currency = String(formData.get("currency") || "INR");
-  if (!isCurrency(currency)) return;
+  if (!isCurrency(currency)) return { ok: false as const, error: "Pick INR or EUR." };
   await db
     .update(financeAccounts)
     .set({
@@ -149,6 +155,7 @@ export async function updateSaving(id: number, formData: FormData) {
     })
     .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)));
   revalidateAll();
+  return { ok: true as const };
 }
 
 /** Save (or clear, when all blank) the rate, dates and payout of an FD/RD. */
@@ -428,11 +435,13 @@ export async function createFinanceEntry(formData: FormData): Promise<ActionResu
   const category = type === "expense" && isExpenseCategory(categoryRaw) ? categoryRaw : "Other";
   const notes = String(formData.get("notes") || "").trim();
   const tags = type === "expense" ? parseTags(String(formData.get("tags") || "")) : [];
+  const converted = await entryMoney(userId, amount, formData.get("currency"));
+  if (!converted.ok) return converted;
 
   await db.insert(financeEntries).values({
     userId,
     source,
-    amount: amount.toFixed(2),
+    ...converted.money,
     type,
     date,
     category,
@@ -452,9 +461,15 @@ export type BulkExpenseRow = {
   notes: string;
 };
 
-// Inserts every valid row in one statement; returns how many were saved.
-export async function createFinanceEntries(rows: BulkExpenseRow[]) {
+// Inserts every valid row in one statement; returns how many were saved, or an
+// error when EUR was picked without a saved rate. One currency for the batch.
+export async function createFinanceEntries(
+  rows: BulkExpenseRow[],
+  currency: "INR" | "EUR" = "INR"
+): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
   const userId = await requireUserId();
+  const rate = currency === "EUR" ? await eurToInrRate(userId) : 1;
+  if (rate === null) return { ok: false, error: "Set your EUR→INR rate on the Wealth page first." };
   const values = rows.slice(0, 200).flatMap((row) => {
     const source = String(row.source || "").trim();
     const amount = Number(String(row.amount || "").replaceAll(",", "").trim());
@@ -467,7 +482,9 @@ export async function createFinanceEntries(rows: BulkExpenseRow[]) {
       {
         userId,
         source: source.slice(0, 200),
-        amount: amount.toFixed(2),
+        amount: (amount * rate).toFixed(2),
+        currency,
+        originalAmount: currency === "EUR" ? amount.toFixed(2) : null,
         type: "expense" as const,
         date,
         category: isExpenseCategory(categoryRaw) ? categoryRaw : "Other",
@@ -476,10 +493,10 @@ export async function createFinanceEntries(rows: BulkExpenseRow[]) {
       },
     ];
   });
-  if (values.length === 0) return 0;
+  if (values.length === 0) return { ok: true, count: 0 };
   await db.insert(financeEntries).values(values);
   revalidateAll();
-  return values.length;
+  return { ok: true, count: values.length };
 }
 
 export async function updateFinanceEntry(id: number, formData: FormData): Promise<ActionResult> {
@@ -500,11 +517,25 @@ export async function updateFinanceEntry(id: number, formData: FormData): Promis
   const category =
     existing.type === "expense" && isExpenseCategory(categoryRaw) ? categoryRaw : "Other";
 
+  // An unchanged EUR amount keeps the INR value it was logged with; anything
+  // else is converted again at today's saved rate.
+  const currency = String(formData.get("currency") || existing.currency);
+  const sameEuro =
+    currency === "EUR" && existing.currency === "EUR" && Number(existing.originalAmount) === amount;
+  let money: EntryMoney;
+  if (sameEuro) {
+    money = { amount: existing.amount, currency: "EUR", originalAmount: existing.originalAmount };
+  } else {
+    const converted = await entryMoney(userId, amount, currency);
+    if (!converted.ok) return converted;
+    money = converted.money;
+  }
+
   await db
     .update(financeEntries)
     .set({
       source,
-      amount: amount.toFixed(2),
+      ...money,
       date,
       category,
       notes: notes || null,

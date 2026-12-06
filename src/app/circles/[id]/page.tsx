@@ -7,7 +7,7 @@ import { getCircleFinance } from "@/lib/circleFinance";
 import { getCircleHabits } from "@/lib/circleHabits";
 import { loadCircleView } from "@/lib/circleView";
 import { ROLE_LABEL } from "@/lib/circleTypes";
-import { formatCurrencyTotals, formatEUR, formatMoney } from "@/lib/format";
+import { formatCurrencyTotals, formatINR, formatMoney } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -233,10 +233,10 @@ export default async function CircleOverviewPage({ params }: { params: Promise<{
                               ) : null}
                             </th>
                             <td className="px-4 py-3 text-right font-bold">{formatCurrencyTotals(f.totalSavings)}</td>
-                            <td className="px-4 py-3 text-right font-bold text-green">{formatEUR(f.monthIncome)}</td>
-                            <td className="px-4 py-3 text-right font-bold text-pink">{formatEUR(f.monthExpense)}</td>
+                            <td className="px-4 py-3 text-right font-bold text-green">{formatINR(f.monthIncome)}</td>
+                            <td className="px-4 py-3 text-right font-bold text-pink">{formatINR(f.monthExpense)}</td>
                             <td className={clsx("px-4 py-3 text-right font-bold", net < 0 && "text-pink")}>
-                              {formatEUR(net)}
+                              {formatINR(net)}
                             </td>
                           </tr>
                         );
@@ -255,13 +255,13 @@ export default async function CircleOverviewPage({ params }: { params: Promise<{
                             )}
                           </td>
                           <td className="px-4 py-3 text-right text-green">
-                            {formatEUR(financeBoard.reduce((s, f) => s + f.monthIncome, 0))}
+                            {formatINR(financeBoard.reduce((s, f) => s + f.monthIncome, 0))}
                           </td>
                           <td className="px-4 py-3 text-right text-pink">
-                            {formatEUR(financeBoard.reduce((s, f) => s + f.monthExpense, 0))}
+                            {formatINR(financeBoard.reduce((s, f) => s + f.monthExpense, 0))}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            {formatEUR(financeBoard.reduce((s, f) => s + f.monthIncome - f.monthExpense, 0))}
+                            {formatINR(financeBoard.reduce((s, f) => s + f.monthIncome - f.monthExpense, 0))}
                           </td>
                         </tr>
                       </tfoot>

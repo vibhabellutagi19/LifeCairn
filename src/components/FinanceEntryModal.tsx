@@ -107,15 +107,22 @@ export function FinanceEntryModal({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide" htmlFor={`${titleId}-amount`}>
-                  Amount (€)
+                  Amount
                 </label>
-                <Input
-                  id={`${titleId}-amount`}
-                  name="amount"
-                  placeholder="0"
-                  inputMode="decimal"
-                  required
-                />
+                <div className="flex gap-2">
+                  <Select name="currency" aria-label="Currency" defaultValue="INR" className="!w-auto">
+                    <option value="INR">₹</option>
+                    <option value="EUR">€</option>
+                  </Select>
+                  <Input
+                    id={`${titleId}-amount`}
+                    name="amount"
+                    placeholder="0"
+                    inputMode="decimal"
+                    className="min-w-0"
+                    required
+                  />
+                </div>
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold uppercase tracking-wide" htmlFor={`${titleId}-date`}>

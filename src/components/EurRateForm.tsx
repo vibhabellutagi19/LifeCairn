@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Button, Input } from "@/components/ui";
 import { setEurToInr } from "@/lib/actions/finance";
 
-/** "€1 = ₹ [ ]": the rate used to show INR and EUR savings as one total. */
+/** "€1 = ₹ [ ]": converts EUR savings into the INR totals, and EUR income or expenses when they are logged. */
 export function EurRateForm({ rate }: { rate: number | null }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export function EurRateForm({ rate }: { rate: number | null }) {
         onClick={() => setOpen(true)}
         className="text-[11px] font-bold uppercase tracking-wide text-blue hover:underline"
       >
-        {rate === null ? "+ Add a € → ₹ rate for one combined total" : `Change rate (€1 = ₹${rate})`}
+        {rate === null ? "+ Add a € → ₹ rate (for EUR savings and entries)" : `Change € → ₹ rate (€1 = ₹${rate})`}
       </button>
     );
   }

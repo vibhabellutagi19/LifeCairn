@@ -12,7 +12,8 @@ import {
 } from "@/db/schema";
 import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
-import { formatDateShort, formatEUR } from "@/lib/format";
+import { formatDateShort, formatEUR, formatINR } from "@/lib/format";
+import { entryMoney } from "@/lib/entryMoney";
 import { getDisabledModules } from "@/lib/moduleSettings";
 import type { ModuleKey } from "@/lib/modules";
 import { answerCallback, editMessage, esc, sendMessage, type InlineKeyboard } from "@/lib/telegram/api";
@@ -52,10 +53,10 @@ const STATUS_LABEL: Record<string, string> = {
 const HELP = [
   "<b>LifeCairn bot</b>",
   "",
-  "<b>/e</b> 12.50 Lidl food #trip — log an expense",
+  "<b>/e</b> 250 Swiggy food #trip — log an expense (write €12 for euros)",
   "   category, #tags and a date are optional",
   "   dates: <i>yesterday</i>, <i>3d</i> (3 days ago), <i>mon</i>, <i>3/11</i>, <i>2026-11-03</i>",
-  "<b>/i</b> 3200 salary — log income",
+  "<b>/i</b> 50000 salary — log income",
   "<b>/h</b> — tick today's habits",
   "<b>/t</b> — update a project task's status",
   "<b>/today</b> — today at a glance",
@@ -129,9 +130,19 @@ function categoryKeyboard(entryId: number): InlineKeyboard {
   return rows;
 }
 
-function entryLine(entry: { type: string; amount: string | number; source: string; category: string; date: string; tags: string[] }) {
+function entryLine(entry: {
+  type: string;
+  amount: string | number;
+  currency?: string;
+  originalAmount?: string | null;
+  source: string;
+  category: string;
+  date: string;
+  tags: string[];
+}) {
+  const euro = entry.currency === "EUR" && entry.originalAmount ? ` (${formatEUR(entry.originalAmount)})` : "";
   const parts = [
-    `${entry.type === "income" ? "Income" : "Expense"} <b>${formatEUR(entry.amount)}</b>`,
+    `${entry.type === "income" ? "Income" : "Expense"} <b>${formatINR(entry.amount)}</b>${euro}`,
     esc(entry.source),
     ...(entry.type === "expense" ? [esc(entry.category)] : []),
     ...entry.tags.map((t) => `#${esc(t)}`),
@@ -148,22 +159,27 @@ async function logEntry(chatId: string, userId: string, kind: "expense" | "incom
   if (!args.trim()) {
     await sendMessage(
       chatId,
-      kind === "expense" ? "Send it like: <b>/e 12.50 Lidl food #trip</b>" : "Send it like: <b>/i 3200 salary</b>"
+      kind === "expense" ? "Send it like: <b>/e 250 Swiggy food #trip</b>" : "Send it like: <b>/i 50000 salary</b>"
     );
     return;
   }
   const parsed = parseEntry(args, kind);
   if (!parsed.ok) {
-    await sendMessage(chatId, `${parsed.error} Try: <b>${kind === "expense" ? "/e 12.50 Lidl" : "/i 3200 salary"}</b>`);
+    await sendMessage(chatId, `${parsed.error} Try: <b>${kind === "expense" ? "/e 250 Swiggy" : "/i 50000 salary"}</b>`);
     return;
   }
-  const { amount, source, category, guessed, tags, date } = parsed.entry;
+  const { amount, currency, source, category, guessed, tags, date } = parsed.entry;
+  const converted = await entryMoney(userId, amount, currency);
+  if (!converted.ok) {
+    await sendMessage(chatId, converted.error);
+    return;
+  }
   const [entry] = await db
     .insert(financeEntries)
     .values({
       userId,
       type: kind,
-      amount: amount.toFixed(2),
+      ...converted.money,
       source,
       category: kind === "expense" ? (category ?? "Other") : "Other",
       tags,
@@ -210,7 +226,7 @@ async function undoEntry(chatId: string, messageId: number, userId: string, entr
   await editMessage(
     chatId,
     messageId,
-    entry ? `<s>${esc(entry.source)} ${formatEUR(entry.amount)}</s> — removed.` : "Already removed."
+    entry ? `<s>${esc(entry.source)} ${formatINR(entry.amount)}</s> — removed.` : "Already removed."
   );
 }
 
@@ -397,7 +413,7 @@ async function showToday(chatId: string, userId: string) {
           lte(financeEntries.date, end)
         )
       );
-    lines.push(`💸 Spent today ${formatEUR(row?.today ?? 0)} · this month ${formatEUR(row?.month ?? 0)}`);
+    lines.push(`💸 Spent today ${formatINR(row?.today ?? 0)} · this month ${formatINR(row?.month ?? 0)}`);
   }
   if (!disabled.includes("habits")) {
     const { done, total } = await habitView(userId);
@@ -463,7 +479,7 @@ async function handleMessage(message: NonNullable<TelegramUpdate["message"]>) {
       revalidatePath("/profile");
       return void (await sendMessage(chatId, "Unlinked. Link again any time from your Profile page."));
     case "":
-      // Plain text with an amount is treated as an expense, e.g. "12.50 lidl".
+      // Plain text with an amount is treated as an expense, e.g. "250 swiggy".
       if (parseEntry(text, "expense").ok) return logEntry(chatId, userId, "expense", text);
       return void (await sendMessage(chatId, HELP));
     default:

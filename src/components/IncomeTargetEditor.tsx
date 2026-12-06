@@ -41,7 +41,7 @@ export function IncomeTargetEditor({ month, target }: { month: string; target: n
       <Input
         name="targetAmount"
         inputMode="decimal"
-        placeholder="€ target (empty to clear)"
+        placeholder="₹ target (empty to clear)"
         defaultValue={target ?? ""}
         aria-label="Income target for the month"
         className="w-44 min-w-0 py-1"

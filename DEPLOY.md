@@ -293,10 +293,10 @@ One-time setup:
 
    To bring local data instead of starting empty, skip the `manifestation-tools` run and restore a dump (see below).
 
-5. Start it and reload Caddy so it serves the new subdomain, and recreate LifeCairn so its redirects use `MANIFESTATION_APP_URL`:
+5. Start it and reload Caddy so it serves the new subdomain:
 
    ```bash
-   sudo docker compose --env-file deploy/ec2.env -f deploy/compose.yaml up -d --no-build manifestation app
+   sudo docker compose --env-file deploy/ec2.env -f deploy/compose.yaml up -d --no-build manifestation
    sudo docker compose --env-file deploy/ec2.env -f deploy/compose.yaml up -d --force-recreate proxy
    ```
 

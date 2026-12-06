@@ -3,6 +3,8 @@ import { todayISO } from "@/lib/dates";
 
 export type ParsedEntry = {
   amount: number;
+  /** EUR when the amount was written with €, e.g. "€12 Lidl"; otherwise INR. */
+  currency: "INR" | "EUR";
   source: string;
   category: ExpenseCategory | null;
   /** True when the category came from a hint word rather than being typed. */
@@ -104,6 +106,7 @@ function asCategory(word: string): ExpenseCategory | null {
 
 /**
  * "12.50 Lidl food #goa-trip yesterday" → amount 12.5, source "Lidl",
+ * (written "€12.50" it is a euro amount),
  * category Food, tags [goa-trip], date yesterday. The amount may come first or
  * last; an exact category name is taken out of the description.
  */
@@ -114,6 +117,7 @@ export function parseEntry(text: string, kind: "expense" | "income", today: stri
     return { ok: false, error: "I couldn't find an amount." };
   }
   const amount = parseAmount(tokens[amountIndex])!;
+  const currency = tokens[amountIndex].includes("€") ? "EUR" : "INR";
   let words = tokens.filter((_, i) => i !== amountIndex);
 
   const tags = kind === "expense" ? parseTags(words.filter((w) => w.startsWith("#")).map((w) => w.slice(1)).join(",")) : [];
@@ -154,5 +158,5 @@ export function parseEntry(text: string, kind: "expense" | "income", today: stri
   if (!source) {
     return { ok: false, error: kind === "expense" ? "What was it for?" : "Where did it come from?" };
   }
-  return { ok: true, entry: { amount, source, category, guessed, tags, date } };
+  return { ok: true, entry: { amount, currency, source, category, guessed, tags, date } };
 }
