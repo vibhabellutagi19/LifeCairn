@@ -65,6 +65,8 @@ export function YearBoard({
 }) {
   const [hidden, setHidden] = useState<AreaKey[]>([]);
   const [openWeek, setOpenWeek] = useState<number | null>(null);
+  // Phones: earlier quarters fold away so the wall opens near this week.
+  const [showPast, setShowPast] = useState(false);
   // On wide screens the wall scrolls inside its own panel; start it at this week.
   const wallRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -172,33 +174,35 @@ export function YearBoard({
       {/* From lg up the side and the wall each scroll on their own; the header above stays put. */}
       <div className="grid grid-cols-1 gap-5 lg:h-[calc(100dvh-9.5rem)] lg:min-h-[26rem] lg:grid-cols-[15rem_minmax(0,1fr)]">
         {/* Side: quarter goals, area filter, year so far */}
-        <aside className="space-y-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-1">
-          <section aria-label="Main goals">
+        {/* On phones the aside dissolves: this quarter's goals, then the wall, then filters and stats. */}
+        <aside className="max-lg:contents lg:min-h-0 lg:space-y-5 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-1">
+          <section aria-label="Main goals" className="max-lg:order-1">
             <h2 className="text-xs font-bold uppercase tracking-wide text-muted">Main goals</h2>
             <p className="mb-2 text-[11px] font-semibold text-muted">
               Up to {MAX_QUARTER_GOALS} a quarter, each kept alive by a habit you don’t skip.
             </p>
             <div className="space-y-3">
               {[1, 2, 3, 4].map((q) => (
-                <QuarterGoals
-                  key={`${year}-${q}`}
-                  quarter={quarterKey(year, q)}
-                  label={`Q${q} · ${MONTHS[(q - 1) * 3]}–${MONTHS[(q - 1) * 3 + 2]}`}
-                  status={currentQuarter === null ? null : q < currentQuarter ? "Done" : q === currentQuarter ? "Now" : null}
-                  goals={goalsOf(quarterKey(year, q))}
-                  goalOptions={goalOptions}
-                  habits={habits}
-                  habitsOn={habitsModuleOn}
-                  thisWeek={currentQuarter === q && nowWeek ? (goal) => statusIn(goal, nowWeek) : null}
-                  weekDone={(goal) =>
-                    nowWeek && goal.habitId !== null ? nowWeek.days.filter((d) => logs.has(`${goal.habitId}:${d}`)).length : 0
-                  }
-                />
+                <div key={`${year}-${q}`} className={clsx(currentQuarter !== null && q !== currentQuarter && "max-lg:hidden")}>
+                  <QuarterGoals
+                    quarter={quarterKey(year, q)}
+                    label={`Q${q} · ${MONTHS[(q - 1) * 3]}–${MONTHS[(q - 1) * 3 + 2]}`}
+                    status={currentQuarter === null ? null : q < currentQuarter ? "Done" : q === currentQuarter ? "Now" : null}
+                    goals={goalsOf(quarterKey(year, q))}
+                    goalOptions={goalOptions}
+                    habits={habits}
+                    habitsOn={habitsModuleOn}
+                    thisWeek={currentQuarter === q && nowWeek ? (goal) => statusIn(goal, nowWeek) : null}
+                    weekDone={(goal) =>
+                      nowWeek && goal.habitId !== null ? nowWeek.days.filter((d) => logs.has(`${goal.habitId}:${d}`)).length : 0
+                    }
+                  />
+                </div>
               ))}
             </div>
           </section>
 
-          <section aria-label="Show areas">
+          <section aria-label="Show areas" className="max-lg:order-3">
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">Show</h2>
             <div className="flex flex-wrap gap-2">
               {AREAS.map((area) => {
@@ -222,7 +226,7 @@ export function YearBoard({
             </div>
           </section>
 
-          <section aria-label="Year so far" className="brut-border brut-shadow-sm rounded-lg bg-surface p-4">
+          <section aria-label="Year so far" className="max-lg:order-3brut-border brut-shadow-sm rounded-lg bg-surface p-4">
             <h2 className="text-xs font-bold uppercase tracking-wide text-muted">{isThisYear ? "Year so far" : "The year"}</h2>
             <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
               {[
@@ -242,10 +246,23 @@ export function YearBoard({
         {/* The wall: quarters → months → weeks */}
         <div
           ref={wallRef}
-          className="grid grid-cols-1 content-start gap-x-5 gap-y-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-2 lg:pt-1 2xl:grid-cols-2"
+          className="grid grid-cols-1 content-start gap-x-5 gap-y-5 max-lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-2 lg:pt-1 2xl:grid-cols-2"
         >
+          {currentQuarter !== null && currentQuarter > 1 ? (
+            <button
+              type="button"
+              onClick={() => setShowPast((shown) => !shown)}
+              className="text-left text-xs font-bold uppercase tracking-wide text-blue hover:underline lg:hidden"
+            >
+              {showPast ? "Hide" : "Show"} Q1{currentQuarter > 2 ? `–Q${currentQuarter - 1}` : ""}
+            </button>
+          ) : null}
           {[0, 1, 2, 3].map((q) => (
-            <section key={q} aria-label={`Quarter ${q + 1}`}>
+            <section
+              key={q}
+              aria-label={`Quarter ${q + 1}`}
+              className={clsx(!showPast && currentQuarter !== null && q + 1 < currentQuarter && "max-lg:hidden")}
+            >
               <h2 className="mb-2 flex items-baseline gap-2 font-display text-sm font-bold">
                 <span className={clsx("rounded px-1.5", currentQuarter === q + 1 ? "bg-orange text-white" : "bg-ink text-surface")}>Q{q + 1}</span>
                 <span className="text-muted">
@@ -362,7 +379,7 @@ function WeekCard({
       <span className="flex min-w-0 items-baseline justify-between gap-1">
         <span className="font-display text-[10px] font-bold sm:text-[11px]">
           W{week.number}
-          {isNow ? <span className="ml-1 rounded bg-ink px-1 text-[9px] text-surface">NOW</span> : null}
+          {isNow ? <span className="ml-1 hidden rounded bg-ink px-1 text-[9px] text-surface sm:inline">NOW</span> : null}
         </span>
         <span className="hidden truncate text-[10px] font-semibold text-muted md:inline">{range(week)}</span>
       </span>
