@@ -127,9 +127,9 @@ export default async function WealthPage({
       .filter((point) => point.present > 0 || point.invested > 0),
   }));
 
+  // Matches what saving stores: today for the current month.
   const defaultSnapshotDate =
-    selectedSnapshot?.snapshotDate ??
-    (selectedMonth === currentMonthKey() ? today : monthRangeISO(selectedMonth).end);
+    selectedMonth === currentMonthKey() ? today : (selectedSnapshot?.snapshotDate ?? monthRangeISO(selectedMonth).end);
 
   // Deposits with terms: figures as of today, and an estimate to prefill the
   // snapshot with when that month has nothing saved for them yet.
@@ -325,7 +325,6 @@ export default async function WealthPage({
                 month={selectedMonth}
                 monthLabel={monthLabel}
                 date={defaultSnapshotDate}
-                dateRange={monthRangeISO(selectedMonth)}
                 rows={formRows}
               />
             )}

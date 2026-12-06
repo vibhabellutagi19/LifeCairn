@@ -6,7 +6,7 @@ import { Button, Input } from "@/components/ui";
 import { ContributionControls, SavingAccountControls } from "@/components/AccountRow";
 import { saveMonthlyFinanceSnapshot } from "@/lib/actions/finance";
 import { formatSignedTotals } from "@/lib/financeView";
-import { formatCurrencyTotals, formatMoney, sumByCurrency } from "@/lib/format";
+import { formatCurrencyTotals, formatDateShort, formatMoney, sumByCurrency } from "@/lib/format";
 
 export type SnapshotFormRow = {
   id: number;
@@ -51,13 +51,12 @@ export function SnapshotForm({
   month,
   monthLabel,
   date,
-  dateRange,
   rows,
 }: {
   month: string;
   monthLabel: string;
+  /** The day these values count as of: today for the current month. */
   date: string;
-  dateRange: { start: string; end: string };
   rows: SnapshotFormRow[];
 }) {
   // Only what was typed; everything else follows the prefilled figures, so
@@ -103,19 +102,9 @@ export function SnapshotForm({
         });
       }}
     >
-      <label className="mb-5 flex flex-wrap items-center gap-2 text-sm font-bold">
-        Values as of
-        <Input
-          key={date}
-          type="date"
-          name="snapshotDate"
-          defaultValue={date}
-          min={dateRange.start}
-          max={dateRange.end}
-          required
-          className="!w-auto"
-        />
-      </label>
+      <p className="mb-5 text-sm font-bold">
+        Values as of <span className="text-blue">{formatDateShort(date)}</span>
+      </p>
 
       <div className="space-y-6">
         {groups.map((group) => (

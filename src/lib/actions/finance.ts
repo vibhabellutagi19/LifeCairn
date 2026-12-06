@@ -17,7 +17,7 @@ import { EXPENSE_CATEGORIES, isExpenseCategory, parseTags } from "@/lib/financeC
 import { requireUserId } from "@/lib/auth";
 import { isCurrency } from "@/lib/format";
 import { entryMoney, eurToInrRate, type EntryMoney } from "@/lib/entryMoney";
-import { monthRangeISO } from "@/lib/dates";
+import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
 import { isDepositType, isInterestPayout } from "@/lib/deposits";
 import { canContribute } from "@/lib/contributions";
 import type { HistoryImportPayload } from "@/lib/snapshotImport";
@@ -223,8 +223,6 @@ export async function saveMonthlyFinanceSnapshot(month: string, formData: FormDa
   const userId = await requireUserId();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return;
 
-  const snapshotDate = String(formData.get("snapshotDate") || "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(snapshotDate) || !snapshotDate.startsWith(month)) return;
 
   const accounts = await db
     .select()
@@ -248,6 +246,10 @@ export async function saveMonthlyFinanceSnapshot(month: string, formData: FormDa
     const existing = await tx.query.financeSnapshots.findFirst({
       where: and(eq(financeSnapshots.userId, userId), eq(financeSnapshots.month, month)),
     });
+    // The values are as of the day they're saved; a past month keeps the date it
+    // already had, or its last day.
+    const snapshotDate =
+      month === currentMonthKey() ? todayISO() : (existing?.snapshotDate ?? monthRangeISO(month).end);
 
     let snapshotId: number;
     if (existing) {
