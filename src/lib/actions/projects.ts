@@ -11,6 +11,7 @@ import type { ProjectTaskStatus } from "@/lib/taskStatus";
 function revalidateAll(projectId?: number) {
   revalidatePath("/projects");
   revalidatePath("/");
+  revalidatePath("/year-board", "layout"); // the week planner shows project tasks
   if (projectId) {
     revalidatePath(`/projects/${projectId}`);
     revalidatePath(`/projects/${projectId}/tasks`, "layout");

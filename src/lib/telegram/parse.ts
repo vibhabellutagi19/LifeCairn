@@ -226,3 +226,56 @@ export function parseTask(text: string, today: string, defaultDate: string): Par
   if (!title) return null;
   return { title, date: date ?? defaultDate, goalTag, dateGiven: date !== null };
 }
+
+/* ------------------------------------------------------------------ */
+/* The planner's one box: a task, or an event over a run of days.      */
+/* ------------------------------------------------------------------ */
+
+export type ParsedPlanLine =
+  | { kind: "task"; title: string; date: string | null; tag: string | null }
+  | { kind: "event"; title: string; start: string; end: string; tag: string | null };
+
+const MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*";
+const RANGES: { re: RegExp; pick: (m: RegExpMatchArray) => [number, number, number, number] }[] = [
+  // 30 dec - 2 jan
+  { re: new RegExp(`\\b(\\d{1,2})\\s+${MONTH}\\s*(?:-|–|to)\\s*(\\d{1,2})\\s+${MONTH}\\b`, "i"), pick: (m) => [Number(m[1]), MONTH_NAMES[m[2].toLowerCase()], Number(m[3]), MONTH_NAMES[m[4].toLowerCase()]] },
+  // 24-27 dec
+  { re: new RegExp(`\\b(\\d{1,2})\\s*(?:-|–|to)\\s*(\\d{1,2})\\s+${MONTH}\\b`, "i"), pick: (m) => [Number(m[1]), MONTH_NAMES[m[3].toLowerCase()], Number(m[2]), MONTH_NAMES[m[3].toLowerCase()]] },
+  // dec 24-27
+  { re: new RegExp(`\\b${MONTH}\\s+(\\d{1,2})\\s*(?:-|–|to)\\s*(\\d{1,2})\\b`, "i"), pick: (m) => [Number(m[2]), MONTH_NAMES[m[1].toLowerCase()], Number(m[3]), MONTH_NAMES[m[1].toLowerCase()]] },
+];
+
+/**
+ * One line from the planner's box. "goa trip 24-27 dec" is an event; anything
+ * else is a task, on the day a date word names or unplanned (null) without one.
+ * With `weekStart`, a weekday means that day of the week being planned.
+ */
+export function parsePlanLine(text: string, today: string, weekStart?: string): ParsedPlanLine | null {
+  let line = text.trim();
+  for (const { re, pick } of RANGES) {
+    const m = line.match(re);
+    if (!m) continue;
+    const [d1, m1, d2, m2] = pick(m);
+    const start = upcoming(today, m1, d1);
+    if (!start) break;
+    let end = isoIfValid(Number(start.slice(0, 4)), m2, d2);
+    if (end && end < start) end = isoIfValid(Number(start.slice(0, 4)) + 1, m2, d2);
+    if (!end) break;
+    line = `${line.slice(0, m.index)} ${line.slice((m.index ?? 0) + m[0].length)}`;
+    const rest = parseTask(line, today, start);
+    if (!rest) return null;
+    return { kind: "event", title: rest.title, start, end, tag: rest.goalTag };
+  }
+  if (weekStart) {
+    line = line
+      .split(/\s+/)
+      .map((token) => {
+        const t = token.toLowerCase().replace(/[.,]$/, "");
+        return t in WEEKDAYS ? fromUTC(toUTC(weekStart) + ((WEEKDAYS[t] + 6) % 7) * DAY_MS) : token;
+      })
+      .join(" ");
+  }
+  const task = parseTask(line, today, "");
+  if (!task) return null;
+  return { kind: "task", title: task.title, date: task.dateGiven ? task.date : null, tag: task.goalTag };
+}

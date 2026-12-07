@@ -1,15 +1,16 @@
-import { and, asc, eq, gte, like, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { habitLogs, habits, quarterGoals, roadmaps, weekFocus, yearPlans } from "@/db/schema";
+import { habitLogs, habits, roadmaps, weekFocus, yearPlans } from "@/db/schema";
 import { getDisabledModules, requireModule } from "@/lib/moduleSettings";
 import { todayISO } from "@/lib/dates";
+import { loadGoalsBetween } from "@/lib/mainGoals";
 import { yearWeeks } from "@/lib/yearBoard";
 import { YearBoard } from "@/components/YearBoard";
 
 export const dynamic = "force-dynamic";
 
-/** The year on one wall: quarters, weeks, plans, each week's focus and habit ticks. */
-export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
+/** The year on one wall: main goals as bars, then quarters and weeks with events, focus and habit ticks. */
+export default async function YearBoardPage({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
   const userId = await requireModule("review");
   const today = todayISO();
   const thisYear = Number(today.slice(0, 4));
@@ -33,25 +34,11 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       .from(yearPlans)
       .where(and(eq(yearPlans.userId, userId), lte(yearPlans.startDate, to), gte(yearPlans.endDate, from)))
       .orderBy(asc(yearPlans.startDate), asc(yearPlans.id)),
-    db
-      .select({
-        id: quarterGoals.id,
-        quarter: quarterGoals.quarter,
-        roadmapId: quarterGoals.roadmapId,
-        title: roadmaps.title,
-        habitId: quarterGoals.habitId,
-        habitTitle: habits.title,
-        daysPerWeek: quarterGoals.daysPerWeek,
-      })
-      .from(quarterGoals)
-      .innerJoin(roadmaps, and(eq(roadmaps.id, quarterGoals.roadmapId), eq(roadmaps.userId, userId)))
-      .leftJoin(habits, and(eq(habits.id, quarterGoals.habitId), eq(habits.userId, userId)))
-      .where(and(eq(quarterGoals.userId, userId), like(quarterGoals.quarter, `${year}-Q%`)))
-      .orderBy(asc(quarterGoals.sortOrder), asc(quarterGoals.id)),
+    loadGoalsBetween(userId, `${year}-01-01`, `${year}-12-31`),
     db
       .select({ id: roadmaps.id, title: roadmaps.title })
       .from(roadmaps)
-      .where(eq(roadmaps.userId, userId))
+      .where(and(eq(roadmaps.userId, userId), eq(roadmaps.main, false)))
       .orderBy(asc(roadmaps.sortOrder), asc(roadmaps.id)),
     db
       .select({ weekStart: weekFocus.weekStart, focus: weekFocus.focus })
@@ -78,7 +65,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       today={today}
       weeks={weeks}
       plans={plans}
-      mainGoals={goals}
+      goals={goals}
       goalOptions={goalOptions}
       habitsOn={habitsOn}
       weekFocus={Object.fromEntries(focus.map((f) => [f.weekStart, f.focus]))}

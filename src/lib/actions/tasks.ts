@@ -9,8 +9,7 @@ import { ownsRow } from "@/lib/ownership";
 
 function revalidateAll() {
   revalidatePath("/");
-  revalidatePath("/year-board");
-  revalidatePath("/year-board/recap");
+  revalidatePath("/year-board", "layout");
 }
 
 export async function createTask(date: string, formData: FormData) {

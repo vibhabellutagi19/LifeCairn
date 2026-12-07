@@ -73,7 +73,7 @@ export default async function PomodoroPage({
       id: `daily:${task.id}`,
       title: task.title,
       group: "overdue" as const,
-      detail: `planned ${formatDateShort(task.date)}`,
+      detail: `planned ${task.date ? formatDateShort(task.date) : "earlier"}`,
     })),
     ...overdueProject.map((task) => ({
       id: String(task.id),

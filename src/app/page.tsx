@@ -29,13 +29,12 @@ import { getPendingInvites } from "@/lib/circleAccess";
 import type { ModuleKey } from "@/lib/modules";
 import { isActiveOnDate, rankFocusTasks } from "@/lib/focusNext";
 import { computeHabitStats } from "@/lib/habitStats";
-import { currentMonthKey, isISODate, monthRangeISO, quarterLabel, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
+import { currentMonthKey, isISODate, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
 import { formatCurrencyTotals, formatDateLong, formatDateShort, formatINR, sumByCurrency } from "@/lib/format";
 import { isOpenTask } from "@/lib/taskStatus";
 import { eurToInrRate } from "@/lib/entryMoney";
 import { netWorthChange } from "@/lib/wealthChange";
 import { loadMainGoals } from "@/lib/mainGoals";
-import { quarterOf } from "@/lib/yearBoard";
 import { MainGoalsCard } from "@/components/MainGoalsCard";
 import { formatMonthLabel } from "@/lib/financeView";
 
@@ -176,8 +175,8 @@ export default async function DashboardPage({
     const stats = computeHabitStats(dates, today);
     return { habit: h, stats, doneToday: dates.includes(today) };
   });
-  // Goal habits are ticked on the "This quarter" cards; the quick rows show the rest.
-  const goalHabitIds = new Set(mainGoals.flatMap((g) => (g.habitId ? [g.habitId] : [])));
+  // Goal habits are ticked on the main-goal cards; the quick rows show the rest.
+  const goalHabitIds = new Set(mainGoals.flatMap((g) => g.habits.map((h) => h.id)));
   const quickRows = habitRows.filter((row) => !goalHabitIds.has(row.habit.id));
   const habitsDoneToday = habitRows.filter((h) => h.doneToday).length;
   const habitsRemainingToday = habitRows.length - habitsDoneToday;
@@ -296,7 +295,7 @@ export default async function DashboardPage({
       <section aria-labelledby="goals-heading" className="home-reveal home-delay-1 mt-6">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 id="goals-heading" className="font-display text-2xl font-bold">
-            This quarter · <span className="text-muted">{quarterLabel()}</span>
+            Main goals
           </h2>
           {mainGoals.length > 0 ? (
             <Link href="/year-board" className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
@@ -304,7 +303,7 @@ export default async function DashboardPage({
             </Link>
           ) : null}
         </div>
-        <MainGoalsCard goals={mainGoals} today={today} quarterLabel={quarterOf(today).slice(5)} />
+        <MainGoalsCard goals={mainGoals} today={today} />
       </section>
 
       <section aria-labelledby="week-heading" className="home-reveal home-delay-1 mt-6">
@@ -318,6 +317,14 @@ export default async function DashboardPage({
               </p>
             </div>
             <div className="flex flex-wrap gap-2 text-xs font-bold uppercase tracking-wide">
+              {on("review") ? (
+                <Link
+                  href={`/year-board/week/${week.start}`}
+                  className="brut-border brut-shadow-sm brut-press home-nav-link rounded-full bg-orange px-4 py-2 text-white"
+                >
+                  Plan it
+                </Link>
+              ) : null}
               <Link
                 href={`/?date=${shiftDateISO(week.start, -7)}`}
                 aria-label="Previous week"
@@ -413,7 +420,7 @@ export default async function DashboardPage({
                     title={task.title}
                     completed={task.completed}
                     overdue
-                    tag={`Overdue · planned ${formatDateShort(task.date)}`}
+                    tag={`Overdue · planned ${task.date ? formatDateShort(task.date) : "earlier"}`}
                     moveToDate={today}
                     focusHref={`/pomodoro?task=daily:${task.id}&start=1`}
                   />

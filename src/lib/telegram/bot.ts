@@ -7,8 +7,6 @@ import {
   habits,
   projectTasks,
   projects,
-  quarterGoals,
-  roadmaps,
   tasks,
   telegramLinkCodes,
   telegramLinks,
@@ -25,7 +23,7 @@ import { answerCallback, editMessage, esc, sendMessage, type InlineKeyboard } fr
 import { parseEntry, parseTask } from "@/lib/telegram/parse";
 import { NIGHTLY_MARK } from "@/lib/telegram/nightly";
 import { DEFAULT_TIME_ZONE, localNow } from "@/lib/localTime";
-import { quarterOf } from "@/lib/yearBoard";
+import { resolveTag } from "@/lib/mainGoals";
 
 // The subset of a Telegram Update this bot reads.
 export type TelegramUpdate = {
@@ -78,8 +76,7 @@ const HELP = [
 function revalidateFinance() {
   revalidatePath("/finance");
   revalidatePath("/");
-  revalidatePath("/year-board");
-  revalidatePath("/year-board/recap");
+  revalidatePath("/year-board", "layout");
 }
 
 function revalidateHabits() {
@@ -450,28 +447,13 @@ async function showToday(chatId: string, userId: string) {
 
 function revalidateTasks() {
   revalidatePath("/");
-  revalidatePath("/year-board");
-  revalidatePath("/year-board/recap");
+  revalidatePath("/year-board", "layout");
 }
 
 /** The person's local date and hour (the server runs in UTC). */
 async function localDay(userId: string) {
   const settings = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) });
   return localNow(settings?.timeZone ?? DEFAULT_TIME_ZONE);
-}
-
-/** The goal a #word names: this quarter's main goals first, then any goal with that word in its title. */
-async function goalForTag(userId: string, tag: string, date: string) {
-  const all = await db
-    .select({ id: roadmaps.id, title: roadmaps.title, main: quarterGoals.id })
-    .from(roadmaps)
-    .leftJoin(
-      quarterGoals,
-      and(eq(quarterGoals.roadmapId, roadmaps.id), eq(quarterGoals.userId, userId), eq(quarterGoals.quarter, quarterOf(date)))
-    )
-    .where(eq(roadmaps.userId, userId));
-  const matches = all.filter((g) => g.title.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(tag)));
-  return matches.find((g) => g.main !== null) ?? matches[0] ?? null;
 }
 
 /**
@@ -492,11 +474,18 @@ async function addTasks(chatId: string, userId: string, text: string, forceTomor
     const task = parseTask(line, now.date, fallback);
     if (!task) continue;
     const date = forceTomorrow && !task.dateGiven ? tomorrow : task.date;
-    const goal = task.goalTag ? await goalForTag(userId, task.goalTag, date) : null;
-    await db.insert(tasks).values({ userId, title: task.title, date, roadmapId: goal?.id ?? null });
+    const tagged = task.goalTag ? await resolveTag(userId, task.goalTag, date) : null;
+    if (tagged?.project) {
+      await db.insert(projectTasks).values({ userId, projectId: tagged.project.id, title: task.title, dueDate: date });
+      revalidatePath(`/projects/${tagged.project.id}`);
+      revalidatePath(`/projects/${tagged.project.id}/tasks`, "layout");
+    } else {
+      await db.insert(tasks).values({ userId, title: task.title, date, roadmapId: tagged?.goal?.id ?? null });
+    }
     const day = date === now.date ? "today" : date === tomorrow ? "tomorrow" : formatDateShort(date);
-    const unknownTag = task.goalTag && !goal ? ` <i>(no goal matches #${esc(task.goalTag)})</i>` : "";
-    added.push(`☐ ${esc(task.title)} → ${day}${goal ? ` · ★ ${esc(goal.title)}` : ""}${unknownTag}`);
+    const unknownTag = task.goalTag && !tagged ? ` <i>(nothing matches #${esc(task.goalTag)})</i>` : "";
+    const where = tagged?.project ? ` · ▤ ${esc(tagged.project.name)}` : tagged?.goal ? ` · ★ ${esc(tagged.goal.title)}` : "";
+    added.push(`☐ ${esc(task.title)} → ${day}${where}${unknownTag}`);
   }
   if (added.length === 0) {
     await sendMessage(chatId, "I couldn't find a task in that. Try: <b>/add call bank fri</b>");

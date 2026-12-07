@@ -1,4 +1,4 @@
-import { addDays, getISOWeeksInYear, startOfISOWeek } from "date-fns";
+import { addDays, getISOWeek, getISOWeeksInYear, startOfISOWeek } from "date-fns";
 import { toISO } from "@/lib/dates";
 
 /** Areas a plan belongs to; the colour shows on the board. */
@@ -42,18 +42,21 @@ export function yearWeeks(year: number): BoardWeek[] {
   });
 }
 
-/** A quarter has at most three main goals. */
-export const MAX_QUARTER_GOALS = 3;
+/** At most three main goals run at the same time. */
+export const MAX_ACTIVE_GOALS = 3;
 
-export function quarterKey(year: number, quarter: number) {
-  return `${year}-Q${quarter}`;
+/** Monday … Sunday of the week starting on `monday` (yyyy-MM-dd). */
+export function weekDays(monday: string) {
+  const start = new Date(`${monday}T00:00:00`);
+  return Array.from({ length: 7 }, (_, d) => toISO(addDays(start, d)));
 }
 
-/** "2026-Q4" for a yyyy-MM-dd date. */
-export function quarterOf(dateISO: string) {
-  return quarterKey(Number(dateISO.slice(0, 4)), Math.floor((Number(dateISO.slice(5, 7)) - 1) / 3) + 1);
+export function isMonday(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00`).getDay() === 1;
 }
 
-export function isQuarterKey(value: string) {
-  return /^\d{4}-Q[1-4]$/.test(value);
+/** The ISO week number and its year for a yyyy-MM-dd date (W1 holds the first Thursday). */
+export function isoWeekOf(dateISO: string) {
+  const thursday = addDays(startOfISOWeek(new Date(`${dateISO}T00:00:00`)), 3);
+  return { year: thursday.getFullYear(), number: getISOWeek(thursday), month: thursday.getMonth() };
 }

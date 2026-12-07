@@ -64,6 +64,10 @@ export const roadmaps = pgTable("roadmaps", {
   color: varchar("color", { length: 20 }).notNull().default("orange"),
   startDate: date("start_date"),
   endDate: date("end_date"),
+  // A main goal shows on the year board, the Dashboard and the nightly recap
+  // between its start and end dates; at most 3 run at once (src/lib/goals.ts).
+  main: boolean("main").notNull().default(false),
+  area: varchar("area", { length: 20 }).notNull().default("personal"), // see src/lib/yearBoard.ts
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
@@ -88,7 +92,7 @@ export const tasks = pgTable("tasks", {
   id: serial("id").primaryKey(),
   userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id
   title: varchar("title", { length: 300 }).notNull(),
-  date: date("date").notNull(),
+  date: date("date"), // null: not planned yet (the week planner's Unplanned pile)
   completed: boolean("completed").notNull().default(false),
   roadmapId: integer("roadmap_id").references(() => roadmaps.id, {
     onDelete: "set null",
@@ -298,6 +302,9 @@ export const habits = pgTable("habits", {
   // Optional monthly goal: how many days a month this habit should be done
   // (e.g. walk on 20 days). Progress is derived from habit_logs each month.
   targetDays: integer("target_days"),
+  // For a habit that drives a main goal: the weekly minimum (5–7 days), shown
+  // as kept / on track / missed. Null for habits with no weekly minimum.
+  daysPerWeek: integer("days_per_week"),
   active: boolean("active").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -544,25 +551,6 @@ export const yearPlans = pgTable("year_plans", {
   area: varchar("area", { length: 20 }).notNull().default("personal"), // see src/lib/yearBoard.ts
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
-
-// A quarter's main goals: up to three Goals (roadmaps), each kept alive by one
-// non-negotiable habit done at least `days_per_week` days a week.
-export const quarterGoals = pgTable(
-  "quarter_goals",
-  {
-    id: serial("id").primaryKey(),
-    userId: varchar("user_id", { length: 64 }).notNull(), // Clerk user id
-    quarter: varchar("quarter", { length: 7 }).notNull(), // "2026-Q4"
-    roadmapId: integer("roadmap_id")
-      .notNull()
-      .references(() => roadmaps.id, { onDelete: "cascade" }),
-    habitId: integer("habit_id").references(() => habits.id, { onDelete: "set null" }),
-    daysPerWeek: integer("days_per_week").notNull().default(5), // 5–7
-    sortOrder: integer("sort_order").notNull().default(0),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
-  (table) => [unique().on(table.userId, table.quarter, table.roadmapId)]
-);
 
 // A week's one-line focus, shown on its card on the board.
 export const weekFocus = pgTable(

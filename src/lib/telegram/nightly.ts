@@ -79,7 +79,7 @@ export async function buildNightlyRecap(userId: string, today: string) {
   ]);
 
   const doneHabitIds = new Set(todayLogs.map((l) => l.habitId));
-  const goalHabitIds = new Set(goals.flatMap((g) => (g.habitId ? [g.habitId] : [])));
+  const goalHabitIds = new Set(goals.flatMap((g) => g.habits.map((h) => h.id)));
   const otherHabits = activeHabits.filter((h) => !goalHabitIds.has(h.id) && (!h.endDate || h.endDate >= today));
   const sameWeek = weekRangeISO(today).end >= tomorrow;
 
@@ -88,10 +88,11 @@ export async function buildNightlyRecap(userId: string, today: string) {
   // Today
   lines.push("<b>Today</b>");
   for (const goal of goals) {
-    if (!goal.habitId) continue;
-    const mark = goal.doneToday ? "✅" : "▫️";
-    const note = goal.status ? ` · ${STATUS_NOTE[goal.status]}` : "";
-    lines.push(`${mark} ${esc(goal.habitTitle ?? "")} <i>(${esc(goal.title)})</i> · ${goal.weekDone}/${goal.daysPerWeek} this week${note}`);
+    for (const h of goal.habits) {
+      const mark = h.doneToday ? "✅" : "▫️";
+      const note = h.status ? ` · ${STATUS_NOTE[h.status]}` : "";
+      lines.push(`${mark} ${esc(h.title)} <i>(${esc(goal.title)})</i> · ${h.weekDone}/${h.daysPerWeek ?? 7} this week${note}`);
+    }
   }
   if (otherHabits.length > 0) {
     const done = otherHabits.filter((h) => doneHabitIds.has(h.id)).length;
@@ -108,10 +109,12 @@ export async function buildNightlyRecap(userId: string, today: string) {
   const tomorrowLines: string[] = [];
   for (const plan of plans) tomorrowLines.push(`📌 ${esc(plan.title)}${plan.startDate < tomorrow ? " (continues)" : ""}`);
   for (const goal of goals) {
-    if (!goal.habitId) continue;
-    const need = goal.daysPerWeek - goal.weekDone;
-    if (!sameWeek) tomorrowLines.push(`★ ${esc(goal.habitTitle ?? "")} · new week, ${goal.daysPerWeek} days to go`);
-    else if (need > 0) tomorrowLines.push(`★ ${esc(goal.habitTitle ?? "")} · ${need} more to keep the week`);
+    for (const h of goal.habits) {
+      if (!h.daysPerWeek) continue;
+      const need = h.daysPerWeek - h.weekDone;
+      if (!sameWeek) tomorrowLines.push(`★ ${esc(h.title)} · new week, ${h.daysPerWeek} days to go`);
+      else if (need > 0) tomorrowLines.push(`★ ${esc(h.title)} · ${need} more to keep the week`);
+    }
   }
   for (const task of tomorrowTasks.slice(0, 8)) tomorrowLines.push(`☐ ${esc(task.title)}`);
   if (tomorrowTasks.length > 8) tomorrowLines.push(`☐ +${tomorrowTasks.length - 8} more`);
