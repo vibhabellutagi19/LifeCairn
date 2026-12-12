@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { Button, Input, Select } from "@/components/ui";
 import { deleteFinanceEntry, updateFinanceEntry } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
-import { formatDateShort, formatEUR, formatINR } from "@/lib/format";
+import { entryShown, formatDateShort, formatEUR, formatINR, formatMoney, INR_VIEW, type MoneyView } from "@/lib/format";
 
 export function FinanceEntryRow({
   id,
@@ -18,6 +18,7 @@ export function FinanceEntryRow({
   currency = "INR",
   originalAmount = null,
   notes,
+  view = INR_VIEW,
 }: {
   id: number;
   date: string;
@@ -31,8 +32,14 @@ export function FinanceEntryRow({
   currency?: string;
   originalAmount?: string | null;
   notes: string | null;
+  /** The ₹/€ switch: the main figure is in this currency. */
+  view?: MoneyView;
 }) {
   const isEuro = currency === "EUR" && originalAmount !== null;
+  const shown = entryShown({ amount, currency, originalAmount }, view);
+  // Under the main figure: what was typed, when that was the other currency.
+  const typed =
+    view.currency === "INR" ? (isEuro ? formatEUR(originalAmount, true) : null) : isEuro ? null : formatINR(amount, true);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -81,8 +88,8 @@ export function FinanceEntryRow({
         </span>
         <span className={clsx("shrink-0 text-right font-bold", type === "income" ? "text-green" : "text-pink")}>
           {type === "income" ? "+" : "-"}
-          {formatINR(amount)}
-          {isEuro ? <span className="block text-[11px] font-semibold text-muted">{formatEUR(originalAmount)}</span> : null}
+          {formatMoney(shown, view.currency, true)}
+          {typed ? <span className="block text-[11px] font-semibold text-muted">{typed}</span> : null}
         </span>
         <span className="sr-only">, edit</span>
       </button>

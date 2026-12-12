@@ -1,7 +1,7 @@
 // The monthly Telegram digest: a finished month's report as one short message.
 
 import type { FinanceReport } from "@/lib/financeReport";
-import { formatINR } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
 import { esc } from "@/lib/telegram/api";
 
 function ordinal(n: number) {
@@ -10,15 +10,16 @@ function ordinal(n: number) {
 
 export function digestText(report: FinanceReport, appUrl: string | undefined) {
   const { period, highlights: h, usual } = report;
+  const money = (value: number) => formatMoney(value, report.shownCurrency); // the ₹/€ switch
   const lines: string[] = [`📊 <b>${esc(period.label)} in review</b>`, ""];
   if (report.kept >= 0) {
     const rank = h?.rank ? `, your ${ordinal(h.rank.position)} month` : "";
-    lines.push(`You kept <b>${formatINR(report.kept)}</b>${report.rate !== null ? ` (${Math.round(report.rate)}% saved)` : ""}${rank}.`);
+    lines.push(`You kept <b>${money(report.kept)}</b>${report.rate !== null ? ` (${Math.round(report.rate)}% saved)` : ""}${rank}.`);
   } else {
-    lines.push(`You spent <b>${formatINR(-report.kept)}</b> more than came in.`);
+    lines.push(`You spent <b>${money(-report.kept)}</b> more than came in.`);
   }
-  lines.push(`In ${formatINR(report.income)} · Out ${formatINR(report.expense)}`);
-  if (usual) lines.push(`A usual month: out ${formatINR(usual.expense)}`);
+  lines.push(`In ${money(report.income)} · Out ${money(report.expense)}`);
+  if (usual) lines.push(`A usual month: out ${money(usual.expense)}`);
 
   const moves = report.categories
     .filter((c) => c.usualPerMonth !== null)
@@ -27,7 +28,7 @@ export function digestText(report: FinanceReport, appUrl: string | undefined) {
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
   if (moves[0]) {
     const m = moves[0];
-    lines.push(`Biggest change: ${esc(m.category)} ${m.delta > 0 ? "+" : "−"}${formatINR(Math.abs(m.delta))}`);
+    lines.push(`Biggest change: ${esc(m.category)} ${m.delta > 0 ? "+" : "−"}${money(Math.abs(m.delta))}`);
   }
   if (report.budgets.length > 0) {
     lines.push(`Budgets kept: ${report.budgets.filter((b) => b.spent <= b.limit).length} of ${report.budgets.length}`);

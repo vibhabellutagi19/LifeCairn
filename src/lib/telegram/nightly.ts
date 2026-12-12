@@ -3,7 +3,8 @@ import { db } from "@/db";
 import { financeEntries, habitLogs, habits, projectTasks, projects, tasks, yearPlans } from "@/db/schema";
 import { getDisabledModules } from "@/lib/moduleSettings";
 import { shiftDateISO, weekRangeISO } from "@/lib/dates";
-import { formatDateShort, formatINR } from "@/lib/format";
+import { formatDateShort, formatMoney } from "@/lib/format";
+import { entryShownSql, moneyView } from "@/lib/moneyView";
 import { isActiveOnDate } from "@/lib/focusNext";
 import { loadMainGoals } from "@/lib/mainGoals";
 import { isOpenTask } from "@/lib/taskStatus";
@@ -28,6 +29,7 @@ const STATUS_NOTE: Record<string, string> = {
 export async function buildNightlyRecap(userId: string, today: string) {
   const tomorrow = shiftDateISO(today, 1);
   const disabled = await getDisabledModules(userId);
+  const view = await moneyView(userId); // the ₹/€ switch
   const on = (key: string) => !disabled.includes(key as never);
 
   const [goals, doneTasks, tomorrowTasks, activeHabits, todayLogs, plans, openProjectTasks, spent] = await Promise.all([
@@ -72,7 +74,7 @@ export async function buildNightlyRecap(userId: string, today: string) {
       : Promise.resolve([]),
     on("finance")
       ? db
-          .select({ total: sql<string>`coalesce(sum(${financeEntries.amount}), 0)` })
+          .select({ total: sql<string>`coalesce(sum(${entryShownSql(view)}), 0)` })
           .from(financeEntries)
           .where(and(eq(financeEntries.userId, userId), eq(financeEntries.type, "expense"), eq(financeEntries.date, today)))
       : Promise.resolve([]),
@@ -101,7 +103,7 @@ export async function buildNightlyRecap(userId: string, today: string) {
   for (const task of doneTasks.slice(0, 6)) lines.push(`✓ ${esc(task.title)}`);
   if (doneTasks.length > 6) lines.push(`✓ +${doneTasks.length - 6} more`);
   const spentToday = Number(spent[0]?.total ?? 0);
-  if (on("finance") && spentToday > 0) lines.push(`💸 Spent ${formatINR(spentToday)}`);
+  if (on("finance") && spentToday > 0) lines.push(`💸 Spent ${formatMoney(spentToday, view.currency)}`);
   if (goals.length === 0 && otherHabits.length === 0 && doneTasks.length === 0) lines.push("<i>Nothing logged today.</i>");
 
   // Tomorrow

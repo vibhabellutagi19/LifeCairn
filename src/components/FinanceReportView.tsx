@@ -7,7 +7,7 @@ import { Button, Card, EmptyState, Input } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { PrintButton } from "@/components/PrintButton";
 import { categoryColor } from "@/lib/financeCategories";
-import { formatINR, formatMoney } from "@/lib/format";
+import { formatMoney, type Currency } from "@/lib/format";
 import { currentMonthKey, shiftMonthKey } from "@/lib/dates";
 import { parsePeriod, shiftPeriod, type FinanceReport, type Period, type PeriodKind } from "@/lib/financeReport";
 
@@ -16,7 +16,9 @@ const shortMonth = (month: string) =>
 const shortDate = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 const pct = (value: number | null) => (value === null ? "—" : `${Math.round(value)}%`);
-const signedINR = (value: number) => `${value >= 0 ? "+" : "−"}${formatINR(Math.abs(value))}`;
+// Cash-flow figures come in report.shownCurrency (the ₹/€ switch).
+const moneyIn = (currency: Currency) => (value: number) => formatMoney(value, currency);
+const signedIn = (currency: Currency) => (value: number) => `${value >= 0 ? "+" : "−"}${formatMoney(Math.abs(value), currency)}`;
 
 export function reportHref(params: Record<string, string>) {
   return `/finance/reports?${new URLSearchParams(params)}`;
@@ -114,6 +116,7 @@ function rankWords(position: number) {
 
 /** Month: a dark cover sentence. Longer periods: four tiles. Both compare with the usual month. */
 export function ReportHeadline({ report }: { report: FinanceReport }) {
+  const money = moneyIn(report.shownCurrency);
   const { period, usual, highlights } = report;
   const perMonth = (value: number) => value / period.months.length;
   const usualNote = report.baselineMonths.length
@@ -129,19 +132,19 @@ export function ReportHeadline({ report }: { report: FinanceReport }) {
         <p className="mt-2 font-display text-3xl font-bold leading-tight sm:text-4xl">
           {report.kept >= 0 ? (
             <>
-              You kept <span className="text-yellow">{formatINR(report.kept)}</span>
+              You kept <span className="text-yellow">{money(report.kept)}</span>
               {highlights?.rank ? `, ${rankWords(highlights.rank.position)}` : ""}.
             </>
           ) : (
             <>
-              You spent <span className="text-yellow">{formatINR(-report.kept)}</span> more than came in.
+              You spent <span className="text-yellow">{money(-report.kept)}</span> more than came in.
             </>
           )}
         </p>
         <div className="mt-5 grid grid-cols-3 gap-2 sm:max-w-xl">
           {[
-            ["In", formatINR(report.income)],
-            ["Out", formatINR(report.expense)],
+            ["In", money(report.income)],
+            ["Out", money(report.expense)],
             ["Saved", pct(report.rate)],
           ].map(([label, value], i) => (
             <div
@@ -155,7 +158,7 @@ export function ReportHeadline({ report }: { report: FinanceReport }) {
         </div>
         {usual ? (
           <p className="mt-4 text-sm font-semibold opacity-90">
-            A usual month: in {formatINR(usual.income)}, out {formatINR(usual.expense)}, saved {pct(usual.rate)}.
+            A usual month: in {money(usual.income)}, out {money(usual.expense)}, saved {pct(usual.rate)}.
           </p>
         ) : null}
       </section>
@@ -163,9 +166,9 @@ export function ReportHeadline({ report }: { report: FinanceReport }) {
   }
 
   const tiles = [
-    { label: "Came in", value: formatINR(report.income), delta: usual ? perMonth(report.income) - usual.income : null, goodWhenUp: true },
-    { label: "Went out", value: formatINR(report.expense), delta: usual ? perMonth(report.expense) - usual.expense : null, goodWhenUp: false },
-    { label: "Kept", value: formatINR(report.kept), delta: usual ? perMonth(report.kept) - usual.kept : null, goodWhenUp: true },
+    { label: "Came in", value: money(report.income), delta: usual ? perMonth(report.income) - usual.income : null, goodWhenUp: true },
+    { label: "Went out", value: money(report.expense), delta: usual ? perMonth(report.expense) - usual.expense : null, goodWhenUp: false },
+    { label: "Kept", value: money(report.kept), delta: usual ? perMonth(report.kept) - usual.kept : null, goodWhenUp: true },
   ];
   const rateDelta = usual && report.rate !== null && usual.rate !== null ? report.rate - usual.rate : null;
   return (
@@ -179,7 +182,7 @@ export function ReportHeadline({ report }: { report: FinanceReport }) {
               <p className="font-display text-2xl font-bold sm:text-3xl">{t.value}</p>
               {t.delta !== null ? (
                 <p className={clsx("text-xs font-bold", good ? "text-green" : "text-pink")}>
-                  {t.delta >= 0 ? "▲" : "▼"} {formatINR(Math.abs(t.delta))} a month vs usual
+                  {t.delta >= 0 ? "▲" : "▼"} {money(Math.abs(t.delta))} a month vs usual
                 </p>
               ) : null}
             </div>
@@ -205,6 +208,7 @@ export function ReportHeadline({ report }: { report: FinanceReport }) {
 /* ------------------------------------------------------------------ */
 
 export function MonthHighlights({ report }: { report: FinanceReport }) {
+  const money = moneyIn(report.shownCurrency);
   const h = report.highlights;
   if (!h) return null;
   const items: { mark: string; title: string; body: string; accent?: boolean }[] = [];
@@ -222,15 +226,15 @@ export function MonthHighlights({ report }: { report: FinanceReport }) {
   if (h.biggest) {
     items.push({
       mark: "₹",
-      title: `Biggest spend: ${h.biggest.source}, ${formatINR(h.biggest.amount)}`,
-      body: `On ${shortDate(h.biggest.date)}.${h.runnerUp ? ` Then ${h.runnerUp.source}, ${formatINR(h.runnerUp.amount)}.` : ""}`,
+      title: `Biggest spend: ${h.biggest.source}, ${money(h.biggest.amount)}`,
+      body: `On ${shortDate(h.biggest.date)}.${h.runnerUp ? ` Then ${h.runnerUp.source}, ${money(h.runnerUp.amount)}.` : ""}`,
     });
   }
   if (h.topTag) {
     items.push({
       mark: "#",
-      title: `#${h.topTag.tag} cost ${formatINR(h.topTag.total)}`,
-      body: h.topTag.days > 1 ? `${formatINR(h.topTag.total / h.topTag.days)} a day across ${h.topTag.days} days.` : "Your biggest tag this month.",
+      title: `#${h.topTag.tag} cost ${money(h.topTag.total)}`,
+      body: h.topTag.days > 1 ? `${money(h.topTag.total / h.topTag.days)} a day across ${h.topTag.days} days.` : "Your biggest tag this month.",
     });
   }
   const target = report.months[0]?.target ?? null;
@@ -238,7 +242,7 @@ export function MonthHighlights({ report }: { report: FinanceReport }) {
     items.push({
       mark: h.targetReachedOn ? "✓" : "…",
       title: h.targetReachedOn ? `Income target reached on ${shortDate(h.targetReachedOn)}` : "Income target not reached",
-      body: `${formatINR(report.income)} of ${formatINR(target)}.`,
+      body: `${money(report.income)} of ${money(target)}.`,
     });
   }
   for (const m of h.maturing) {
@@ -333,6 +337,7 @@ export function SavingsRateBars({ report }: { report: FinanceReport }) {
 /* ------------------------------------------------------------------ */
 
 export function CategoryChanges({ report }: { report: FinanceReport }) {
+  const signed = signedIn(report.shownCurrency);
   const rows = report.categories.filter((c) => c.usualPerMonth !== null);
   const isMonth = report.period.kind === "month";
   if (rows.length === 0) {
@@ -372,7 +377,7 @@ export function CategoryChanges({ report }: { report: FinanceReport }) {
                 ) : null}
               </div>
               <span className={clsx("text-right text-xs font-bold", more ? "text-[#a8320b]" : less ? "text-blue" : "text-muted")}>
-                {more || less ? signedINR(d.delta) : "same"}
+                {more || less ? signed(d.delta) : "same"}
               </span>
             </div>
           );
@@ -395,6 +400,7 @@ export function CategoryChanges({ report }: { report: FinanceReport }) {
 /* ------------------------------------------------------------------ */
 
 export function CategoryTrends({ report }: { report: FinanceReport }) {
+  const money = moneyIn(report.shownCurrency);
   const months = report.period.months;
   const cats = report.categories.filter((c) => c.total > 0);
   if (months.length < 3 || cats.length === 0) return null;
@@ -431,13 +437,13 @@ export function CategoryTrends({ report }: { report: FinanceReport }) {
                 <polyline points={points} fill="none" stroke="var(--ink)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
                 {c.monthly.map((v, i) => (
                   <circle key={months[i]} cx={x(i)} cy={y(v)} r={i === c.monthly.length - 1 ? 3.5 : 2} fill={i === c.monthly.length - 1 ? "var(--orange)" : "var(--ink)"}>
-                    <title>{`${shortMonth(months[i])}: ${formatINR(v)}`}</title>
+                    <title>{`${shortMonth(months[i])}: ${money(v)}`}</title>
                   </circle>
                 ))}
               </svg>
               <span className="mt-1 flex justify-between text-xs">
                 <span className="font-semibold text-muted">total</span>
-                <span className="font-bold">{formatINR(c.total)}</span>
+                <span className="font-bold">{money(c.total)}</span>
               </span>
             </Link>
           );
@@ -452,6 +458,7 @@ export function CategoryTrends({ report }: { report: FinanceReport }) {
 /* ------------------------------------------------------------------ */
 
 export function BudgetScorecard({ report }: { report: FinanceReport }) {
+  const money = moneyIn(report.shownCurrency);
   const { budgets, period } = report;
   if (budgets.length === 0) return null;
   const isMonth = period.kind === "month";
@@ -474,7 +481,7 @@ export function BudgetScorecard({ report }: { report: FinanceReport }) {
                 {ok ? "✓" : "✕"} {b.category}
               </p>
               <p className="text-xs font-semibold">
-                {isMonth ? `${formatINR(b.spent)} of ${formatINR(b.limit)}` : `${b.keptMonths} of ${b.months} months`}
+                {isMonth ? `${money(b.spent)} of ${money(b.limit)}` : `${b.keptMonths} of ${b.months} months`}
               </p>
             </div>
           );
@@ -482,7 +489,7 @@ export function BudgetScorecard({ report }: { report: FinanceReport }) {
       </div>
       {isMonth && over.length > 0 ? (
         <p className="mt-3 text-sm font-semibold">
-          {over.map((b) => `${b.category} went ${formatINR(b.spent - b.limit)} over`).join(" · ")}.
+          {over.map((b) => `${b.category} went ${money(b.spent - b.limit)} over`).join(" · ")}.
         </p>
       ) : null}
     </Card>
@@ -493,7 +500,15 @@ export function BudgetScorecard({ report }: { report: FinanceReport }) {
 /* Tags, places, income                                                */
 /* ------------------------------------------------------------------ */
 
-function Bars({ rows, empty }: { rows: { name: string; total: number; count: number }[]; empty: string }) {
+function Bars({
+  rows,
+  empty,
+  money,
+}: {
+  rows: { name: string; total: number; count: number }[];
+  empty: string;
+  money: (value: number) => string;
+}) {
   if (rows.length === 0) return <p className="text-sm font-semibold text-muted">{empty}</p>;
   const max = Math.max(...rows.map((r) => r.total));
   return (
@@ -503,7 +518,7 @@ function Bars({ rows, empty }: { rows: { name: string; total: number; count: num
           <div className="flex justify-between gap-2 text-sm">
             <span className="truncate font-bold">{r.name}</span>
             <span className="shrink-0">
-              <b>{formatINR(r.total)}</b>
+              <b>{money(r.total)}</b>
               <span className="text-muted"> · {r.count}×</span>
             </span>
           </div>
@@ -517,6 +532,7 @@ function Bars({ rows, empty }: { rows: { name: string; total: number; count: num
 }
 
 export function TagsPlacesIncome({ report }: { report: FinanceReport }) {
+  const money = moneyIn(report.shownCurrency);
   const totalIncome = report.income;
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -544,8 +560,8 @@ export function TagsPlacesIncome({ report }: { report: FinanceReport }) {
                       </Link>
                     </td>
                     <td className="py-2 text-muted">{t.first === t.last ? shortDate(t.first) : `${shortDate(t.first)}–${shortDate(t.last)}`}</td>
-                    <td className="py-2 text-right font-bold">{formatINR(t.total)}</td>
-                    <td className="py-2 text-right">{t.perDay === null ? "—" : formatINR(t.perDay)}</td>
+                    <td className="py-2 text-right font-bold">{money(t.total)}</td>
+                    <td className="py-2 text-right">{t.perDay === null ? "—" : money(t.perDay)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -555,7 +571,7 @@ export function TagsPlacesIncome({ report }: { report: FinanceReport }) {
       </Card>
       <Card className="print-avoid-break">
         <CardHeader title="Top places" description="Where most of the money went." />
-        <Bars rows={report.places.slice(0, 6)} empty="No expenses in this period." />
+        <Bars rows={report.places.slice(0, 6)} empty="No expenses in this period." money={money} />
       </Card>
       <Card className="print-avoid-break">
         <CardHeader title="Income" description="By source." />
@@ -566,12 +582,12 @@ export function TagsPlacesIncome({ report }: { report: FinanceReport }) {
             {report.incomeSources.map((s) => (
               <div key={s.name} className="flex justify-between gap-2">
                 <span className="truncate font-bold">{s.name}</span>
-                <span className="shrink-0 font-bold">{formatINR(s.total)}</span>
+                <span className="shrink-0 font-bold">{money(s.total)}</span>
               </div>
             ))}
             <div className="flex justify-between border-t-[3px] border-ink pt-2">
               <span className="font-bold">Total</span>
-              <span className="font-bold">{formatINR(totalIncome)}</span>
+              <span className="font-bold">{money(totalIncome)}</span>
             </div>
             {report.targets.set > 0 ? (
               <p className="pt-1 text-sm font-semibold text-muted">

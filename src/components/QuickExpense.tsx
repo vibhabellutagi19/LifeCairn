@@ -10,7 +10,16 @@ import { EXPENSE_CATEGORIES, guessCategory, matchMerchant, type Merchant } from 
  * category, go. The category follows what you used for that merchant before
  * (or a hint word like "Lidl"), until you pick one yourself.
  */
-export function QuickExpense({ defaultDate, merchants }: { defaultDate: string; merchants: Merchant[] }) {
+export function QuickExpense({
+  defaultDate,
+  merchants,
+  currency,
+}: {
+  defaultDate: string;
+  merchants: Merchant[];
+  /** The shown currency (the ₹/€ switch): what the currency picker starts on. */
+  currency: "INR" | "EUR";
+}) {
   const listId = useId();
   const [isPending, startTransition] = useTransition();
   const [lastAdded, setLastAdded] = useState<string | null>(null);
@@ -55,7 +64,7 @@ export function QuickExpense({ defaultDate, merchants }: { defaultDate: string; 
       <Input
         name="amount"
         inputMode="decimal"
-        placeholder="₹ 0.00"
+        placeholder={currency === "EUR" ? "€ 0.00" : "₹ 0.00"}
         aria-label="Amount"
         aria-invalid={error ? true : undefined}
         className="font-display text-lg"
@@ -96,7 +105,7 @@ export function QuickExpense({ defaultDate, merchants }: { defaultDate: string; 
       </Button>
 
       <div className={moreOpen ? "col-span-full grid grid-cols-1 gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)]" : "hidden"}>
-        <Select name="currency" aria-label="Currency" defaultValue="INR">
+        <Select name="currency" aria-label="Currency" defaultValue={currency}>
           <option value="INR">₹ INR</option>
           <option value="EUR">€ EUR</option>
         </Select>

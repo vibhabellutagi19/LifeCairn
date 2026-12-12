@@ -3,9 +3,18 @@
 import { useState, useTransition } from "react";
 import { Button, Input } from "@/components/ui";
 import { setMonthlyTarget } from "@/lib/actions/finance";
+import { currencySymbol, type Currency } from "@/lib/format";
 
-/** Set, change or clear the selected month's income target, inline. */
-export function IncomeTargetEditor({ month, target }: { month: string; target: number | null }) {
+/** Set, change or clear the selected month's income target, inline, in the shown currency. */
+export function IncomeTargetEditor({
+  month,
+  target,
+  currency,
+}: {
+  month: string;
+  target: number | null;
+  currency: Currency;
+}) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -41,8 +50,8 @@ export function IncomeTargetEditor({ month, target }: { month: string; target: n
       <Input
         name="targetAmount"
         inputMode="decimal"
-        placeholder="₹ target (empty to clear)"
-        defaultValue={target ?? ""}
+        placeholder={`${currencySymbol(currency)} target (empty to clear)`}
+        defaultValue={target === null ? "" : Math.round(target * 100) / 100}
         aria-label="Income target for the month"
         className="w-44 min-w-0 py-1"
         autoFocus

@@ -2,21 +2,14 @@ import Link from "next/link";
 import { Card } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { IncomeTargetEditor } from "@/components/IncomeTargetEditor";
-import { CURRENCIES, formatINR, formatMoney, type Currency } from "@/lib/format";
+import { CURRENCIES, formatMoney, formatMoneyCompact, type Currency } from "@/lib/format";
 
 function pct(part: number, whole: number) {
   return whole > 0 ? (part / whole) * 100 : 0;
 }
 
-/** "₹1.2L" for tight spots like the six-month labels on a phone. */
-function formatINRCompact(value: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-}
+/** Figures here arrive already in the shown currency (the ₹/€ switch); this only formats them. */
+const moneyIn = (currency: Currency) => (value: number) => formatMoney(value, currency);
 
 /* ------------------------------------------------------------------ */
 /* The month as a receipt: am I on track?                              */
@@ -31,7 +24,9 @@ function verdictFor({
   isCurrent,
   perDayLeft,
   daysLeft,
+  money,
 }: {
+  money: (value: number) => string;
   income: number;
   expense: number;
   projected: number;
@@ -52,7 +47,7 @@ function verdictFor({
       label: "Over",
       icon: "✕",
       tone: "border-pink text-pink",
-      line: `Spending is ${formatINR(expense - income)} above what came in.`,
+      line: `Spending is ${money(expense - income)} above what came in.`,
     };
   }
   if (isCurrent && projected > income) {
@@ -60,7 +55,7 @@ function verdictFor({
       label: "Watch it",
       icon: "!",
       tone: "border-orange text-orange",
-      line: `At this pace you’ll spend about ${formatINR(projected)}, more than came in.`,
+      line: `At this pace you’ll spend about ${money(projected)}, more than came in.`,
     };
   }
   return {
@@ -68,8 +63,8 @@ function verdictFor({
     icon: "✓",
     tone: "border-green text-green",
     line: isCurrent
-      ? `At this pace you keep about ${formatINR(income - projected)} this month. You can spend ${formatINR(perDayLeft)} a day for the next ${daysLeft} ${daysLeft === 1 ? "day" : "days"}.`
-      : `You kept ${formatINR(income - expense)} of what came in, ${Math.round(pct(income - expense, income))}%.`,
+      ? `At this pace you keep about ${money(income - projected)} this month. You can spend ${money(perDayLeft)} a day for the next ${daysLeft} ${daysLeft === 1 ? "day" : "days"}.`
+      : `You kept ${money(income - expense)} of what came in, ${Math.round(pct(income - expense, income))}%.`,
   };
 }
 
@@ -94,7 +89,9 @@ export function MonthReceipt({
   expense,
   regularsDue,
   incomeTarget,
+  currency,
 }: {
+  currency: Currency;
   month: string;
   monthLabel: string;
   daily: number[];
@@ -111,7 +108,8 @@ export function MonthReceipt({
   const kept = income - expense;
   const daysLeft = isCurrent ? days - uptoDay + 1 : 0;
   const perDayLeft = daysLeft > 0 && kept - regularsDue > 0 ? (kept - regularsDue) / daysLeft : 0;
-  const verdict = verdictFor({ income, expense, projected, isCurrent, perDayLeft, daysLeft });
+  const money = moneyIn(currency);
+  const verdict = verdictFor({ income, expense, projected, isCurrent, perDayLeft, daysLeft, money });
 
   return (
     <section aria-label={`${monthLabel} so far`} className="w-full">
@@ -121,9 +119,9 @@ export function MonthReceipt({
           <span>{isCurrent ? `Day ${uptoDay} / ${days}` : "Closed"}</span>
         </div>
         <div className="mt-4 space-y-2.5">
-          <ReceiptLine label="Came in" value={formatINR(income)} />
-          <ReceiptLine label="Went out" value={formatINR(expense)} />
-          {regularsDue > 0 ? <ReceiptLine label="Regulars still due" value={formatINR(regularsDue)} quiet /> : null}
+          <ReceiptLine label="Came in" value={money(income)} />
+          <ReceiptLine label="Went out" value={money(expense)} />
+          {regularsDue > 0 ? <ReceiptLine label="Regulars still due" value={money(regularsDue)} quiet /> : null}
         </div>
         {/* Wraps: a long ₹ figure pushes the stamp onto its own line instead of under it. */}
         <div className="mt-3.5 flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t-[3px] border-double border-ink pt-3">
@@ -132,7 +130,7 @@ export function MonthReceipt({
               {isCurrent ? "Kept so far" : "Kept"}
             </p>
             <p className={`font-display text-4xl font-bold leading-none tracking-tight sm:text-5xl ${kept < 0 ? "text-pink" : ""}`}>
-              {formatINR(kept)}
+              {money(kept)}
             </p>
           </div>
           <span
@@ -147,7 +145,7 @@ export function MonthReceipt({
           {incomeTarget !== null ? (
             <div className="mb-1.5">
               <div className="flex items-baseline justify-between gap-2 font-display text-[11px] font-bold uppercase tracking-wide">
-                <span className="text-muted">Income target {formatINR(incomeTarget)}</span>
+                <span className="text-muted">Income target {money(incomeTarget)}</span>
                 <span className={income >= incomeTarget ? "text-green" : "text-ink"}>
                   {income >= incomeTarget ? "✓ reached" : `${Math.round(pct(income, incomeTarget))}%`}
                 </span>
@@ -160,7 +158,7 @@ export function MonthReceipt({
               </div>
             </div>
           ) : null}
-          <IncomeTargetEditor month={month} target={incomeTarget} />
+          <IncomeTargetEditor month={month} target={incomeTarget} currency={currency} />
         </div>
       </div>
       <div aria-hidden className="receipt-edge border-x-[3px] border-ink" />
@@ -191,7 +189,9 @@ export function SpendCalendar({
   activeDay,
   hrefFor,
   biggestDay,
+  currency,
 }: {
+  currency: Currency;
   month: string;
   /** Spent on each day of the month, index 0 = the 1st. */
   daily: number[];
@@ -202,6 +202,7 @@ export function SpendCalendar({
   hrefFor: (day: string | null) => string;
   biggestDay: { day: string; amount: number; what: string } | null;
 }) {
+  const money = moneyIn(currency);
   const first = new Date(`${month}-01T00:00:00Z`).getUTCDay(); // 0 = Sunday
   const blanks = (first + 6) % 7; // Monday-first grid
   const noSpend = daily.slice(0, uptoDay).filter((v) => v < 0.01).length;
@@ -241,16 +242,16 @@ export function SpendCalendar({
               key={iso}
               href={hrefFor(active ? null : iso)}
               scroll={false}
-              aria-label={`${weekday(iso)}: ${formatINR(amount)}`}
+              aria-label={`${weekday(iso)}: ${money(amount)}`}
               aria-current={active ? "true" : undefined}
-              title={`${weekday(iso)}: ${formatINR(amount)}`}
+              title={`${weekday(iso)}: ${money(amount)}`}
               className={`flex aspect-square flex-col justify-between rounded-md p-1 text-[11px] font-bold sm:aspect-auto sm:h-14 sm:p-1.5 ${step.ink} ${
                 active || n === uptoDay ? "outline outline-[3px] outline-offset-1 outline-ink" : ""
               }`}
               style={{ backgroundColor: step.color }}
             >
               <span>{n}</span>
-              {amount >= 0.01 ? <span className="hidden font-semibold sm:block">{formatINR(amount)}</span> : null}
+              {amount >= 0.01 ? <span className="hidden font-semibold sm:block">{money(amount)}</span> : null}
             </Link>
           );
         })}
@@ -268,7 +269,7 @@ export function SpendCalendar({
             <dt>
               Biggest day: <b>{weekday(biggestDay.day)}</b> · {biggestDay.what}
             </dt>
-            <dd className="shrink-0 font-bold">{formatINR(biggestDay.amount)}</dd>
+            <dd className="shrink-0 font-bold">{money(biggestDay.amount)}</dd>
           </div>
         ) : null}
         <div className="flex justify-between gap-3">
@@ -286,7 +287,16 @@ export function SpendCalendar({
 
 export type MonthTrend = { month: string; label: string; income: number; expense: number };
 
-export function TrendBars({ months, selectedMonth }: { months: MonthTrend[]; selectedMonth: string }) {
+export function TrendBars({
+  months,
+  selectedMonth,
+  currency,
+}: {
+  months: MonthTrend[];
+  selectedMonth: string;
+  currency: Currency;
+}) {
+  const money = moneyIn(currency);
   const max = Math.max(1, ...months.flatMap((m) => [m.income, m.expense]));
   const withIncome = months.filter((m) => m.income > 0);
   const avgRate =
@@ -321,7 +331,7 @@ export function TrendBars({ months, selectedMonth }: { months: MonthTrend[]; sel
             <Link
               key={m.month}
               href={`/finance?month=${m.month}`}
-              aria-label={`${m.label}: in ${formatINR(m.income)}, out ${formatINR(m.expense)}, kept ${formatINR(kept)}`}
+              aria-label={`${m.label}: in ${money(m.income)}, out ${money(m.expense)}, kept ${money(kept)}`}
               className={`group relative flex h-full items-end justify-center gap-[2px] rounded-t-md px-1 pt-6 ${
                 selected ? "bg-yellow/50" : "hover:bg-background"
               }`}
@@ -337,10 +347,10 @@ export function TrendBars({ months, selectedMonth }: { months: MonthTrend[]; sel
               <span className="brut-border brut-shadow-sm pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden w-max -translate-x-1/2 rounded-md bg-surface px-3 py-2 text-left text-xs group-hover:block group-focus-visible:block">
                 <span className="block font-bold">{m.label}</span>
                 <span className="block font-semibold text-muted">
-                  In <b className="text-ink">{formatINR(m.income)}</b> · Out <b className="text-ink">{formatINR(m.expense)}</b>
+                  In <b className="text-ink">{money(m.income)}</b> · Out <b className="text-ink">{money(m.expense)}</b>
                 </span>
                 <span className="block font-semibold text-muted">
-                  Kept <b className="text-ink">{formatINR(kept)}</b>
+                  Kept <b className="text-ink">{money(kept)}</b>
                 </span>
               </span>
             </Link>
@@ -358,8 +368,8 @@ export function TrendBars({ months, selectedMonth }: { months: MonthTrend[]; sel
               <p className={`text-[11px] font-bold ${kept < 0 ? "text-pink" : "text-muted"}`}>
                 {m.income > 0 || m.expense > 0 ? (
                   <>
-                    <span className="sm:hidden">{`${kept >= 0 ? "+" : ""}${formatINRCompact(kept)}`}</span>
-                    <span className="hidden sm:inline">{`${kept >= 0 ? "+" : ""}${formatINR(kept)}`}</span>
+                    <span className="sm:hidden">{`${kept >= 0 ? "+" : ""}${formatMoneyCompact(kept, currency)}`}</span>
+                    <span className="hidden sm:inline">{`${kept >= 0 ? "+" : ""}${money(kept)}`}</span>
                   </>
                 ) : (
                   "—"
@@ -373,7 +383,7 @@ export function TrendBars({ months, selectedMonth }: { months: MonthTrend[]; sel
       <div className="mt-4 grid grid-cols-2 gap-2">
         <div className="rounded-md bg-background px-3 py-2">
           <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Avg. spend / month</p>
-          <p className="font-display text-lg font-bold">{formatINR(avgSpend)}</p>
+          <p className="font-display text-lg font-bold">{money(avgSpend)}</p>
         </div>
         <div className="rounded-md bg-background px-3 py-2">
           <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Avg. savings rate</p>
@@ -392,12 +402,15 @@ export function YearSummary({
   year,
   months,
   selectedMonth,
+  currency,
 }: {
+  currency: Currency;
   year: string;
   /** January to December of `year` (months with nothing logged have zeros). */
   months: MonthTrend[];
   selectedMonth: string;
 }) {
+  const money = moneyIn(currency);
   const active = months.filter((m) => m.income > 0 || m.expense > 0);
   const income = months.reduce((sum, m) => sum + m.income, 0);
   const expense = months.reduce((sum, m) => sum + m.expense, 0);
@@ -420,15 +433,15 @@ export function YearSummary({
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-md bg-background px-3 py-2">
               <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">In</dt>
-              <dd className="font-display text-lg font-bold">{formatINR(income)}</dd>
+              <dd className="font-display text-lg font-bold">{money(income)}</dd>
             </div>
             <div className="rounded-md bg-background px-3 py-2">
               <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">Out</dt>
-              <dd className="font-display text-lg font-bold">{formatINR(expense)}</dd>
+              <dd className="font-display text-lg font-bold">{money(expense)}</dd>
             </div>
             <div className="rounded-md bg-background px-3 py-2">
               <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">Kept</dt>
-              <dd className={`font-display text-lg font-bold ${kept < 0 ? "text-pink" : ""}`}>{formatINR(kept)}</dd>
+              <dd className={`font-display text-lg font-bold ${kept < 0 ? "text-pink" : ""}`}>{money(kept)}</dd>
             </div>
             <div className="rounded-md bg-background px-3 py-2">
               <dt className="text-[11px] font-bold uppercase tracking-wide text-muted">Savings rate</dt>
@@ -446,8 +459,8 @@ export function YearSummary({
                 <Link
                   key={m.month}
                   href={`/finance?month=${m.month}`}
-                  title={has ? `${m.label}: kept ${formatINR(k)}` : `${m.label}: nothing logged`}
-                  aria-label={has ? `${m.label}: kept ${formatINR(k)}` : `${m.label}: nothing logged`}
+                  title={has ? `${m.label}: kept ${money(k)}` : `${m.label}: nothing logged`}
+                  aria-label={has ? `${m.label}: kept ${money(k)}` : `${m.label}: nothing logged`}
                   className={`relative rounded-sm ${m.month === selectedMonth ? "bg-yellow/50" : "hover:bg-background"}`}
                 >
                   <span className="absolute inset-x-0 top-1/2 h-0.5 bg-ink" aria-hidden />
@@ -476,11 +489,11 @@ export function YearSummary({
 
           {best ? (
             <p className="mt-3 text-sm font-semibold">
-              Best month: <b>{best.label}</b> (kept {formatINR(best.kept)})
+              Best month: <b>{best.label}</b> (kept {money(best.kept)})
               {worst && worst.month !== best.month ? (
                 <>
                   {" "}
-                  · toughest: <b>{worst.label}</b> ({worst.kept >= 0 ? "kept" : "overspent"} {formatINR(Math.abs(worst.kept))})
+                  · toughest: <b>{worst.label}</b> ({worst.kept >= 0 ? "kept" : "overspent"} {money(Math.abs(worst.kept))})
                 </>
               ) : null}
             </p>

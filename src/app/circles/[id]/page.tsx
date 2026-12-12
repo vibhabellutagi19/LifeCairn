@@ -7,7 +7,8 @@ import { getCircleFinance } from "@/lib/circleFinance";
 import { getCircleHabits } from "@/lib/circleHabits";
 import { loadCircleView } from "@/lib/circleView";
 import { ROLE_LABEL } from "@/lib/circleTypes";
-import { formatCurrencyTotals, formatINR, formatMoney } from "@/lib/format";
+import { formatCurrencyTotals, formatMoney, fromINR } from "@/lib/format";
+import { moneyView } from "@/lib/moneyView";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,9 @@ export default async function CircleOverviewPage({ params }: { params: Promise<{
     shared.has("habits") ? getCircleHabits(id, userId) : [],
     shared.has("finance") ? getCircleFinance(id, userId) : [],
   ]);
+  // Shared income and spending are INR totals; shown in the viewer's ₹/€ choice, at their own rate.
+  const view = await moneyView(userId);
+  const shownMoney = (inr: number) => formatMoney(fromINR(inr, view), view.currency);
   const nameOf = (ownerId: string) => (ownerId === userId ? "You" : (people.get(ownerId)?.name ?? "Someone"));
 
   const allHabits = habitBoard.flatMap((g) => g.habits);
@@ -233,10 +237,10 @@ export default async function CircleOverviewPage({ params }: { params: Promise<{
                               ) : null}
                             </th>
                             <td className="px-4 py-3 text-right font-bold">{formatCurrencyTotals(f.totalSavings)}</td>
-                            <td className="px-4 py-3 text-right font-bold text-green">{formatINR(f.monthIncome)}</td>
-                            <td className="px-4 py-3 text-right font-bold text-pink">{formatINR(f.monthExpense)}</td>
+                            <td className="px-4 py-3 text-right font-bold text-green">{shownMoney(f.monthIncome)}</td>
+                            <td className="px-4 py-3 text-right font-bold text-pink">{shownMoney(f.monthExpense)}</td>
                             <td className={clsx("px-4 py-3 text-right font-bold", net < 0 && "text-pink")}>
-                              {formatINR(net)}
+                              {shownMoney(net)}
                             </td>
                           </tr>
                         );
@@ -255,13 +259,13 @@ export default async function CircleOverviewPage({ params }: { params: Promise<{
                             )}
                           </td>
                           <td className="px-4 py-3 text-right text-green">
-                            {formatINR(financeBoard.reduce((s, f) => s + f.monthIncome, 0))}
+                            {shownMoney(financeBoard.reduce((s, f) => s + f.monthIncome, 0))}
                           </td>
                           <td className="px-4 py-3 text-right text-pink">
-                            {formatINR(financeBoard.reduce((s, f) => s + f.monthExpense, 0))}
+                            {shownMoney(financeBoard.reduce((s, f) => s + f.monthExpense, 0))}
                           </td>
                           <td className="px-4 py-3 text-right">
-                            {formatINR(financeBoard.reduce((s, f) => s + f.monthIncome - f.monthExpense, 0))}
+                            {shownMoney(financeBoard.reduce((s, f) => s + f.monthIncome - f.monthExpense, 0))}
                           </td>
                         </tr>
                       </tfoot>

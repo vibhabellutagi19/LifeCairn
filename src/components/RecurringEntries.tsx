@@ -6,14 +6,18 @@ import { Button, Input, Select } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { addRecurringForMonth, createRecurring, deleteRecurring } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
-import { formatINR } from "@/lib/format";
+import { currencySymbol, formatMoney, type Currency } from "@/lib/format";
 
 export type RecurringItem = {
   id: number;
   type: "income" | "expense";
   source: string;
   category: string;
+  /** In the regular's own currency. */
   amount: number;
+  currency: Currency;
+  /** `amount` in the shown currency (the ₹/€ switch), for totals. */
+  shown: number;
   dayOfMonth: number;
   /** Already added to the month being viewed. */
   added: boolean;
@@ -29,22 +33,26 @@ export function RecurringEntries({
   month,
   monthLabel,
   items,
+  currency,
 }: {
   month: string;
   monthLabel: string;
   items: RecurringItem[];
+  /** The shown currency, and the one a new regular starts in. */
+  currency: Currency;
 }) {
   const [isPending, startTransition] = useTransition();
   const [formOpen, setFormOpen] = useState(items.length === 0);
   const [type, setType] = useState<"income" | "expense">("expense");
+  const [newCurrency, setNewCurrency] = useState<Currency>(currency);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // The regular being added with this month's own amount, and that amount.
   const [adding, setAdding] = useState<{ id: number; amount: string } | null>(null);
 
   const due = items.filter((item) => !item.added);
-  const dueOut = due.filter((i) => i.type === "expense").reduce((sum, i) => sum + i.amount, 0);
-  const dueIn = due.filter((i) => i.type === "income").reduce((sum, i) => sum + i.amount, 0);
+  const dueOut = due.filter((i) => i.type === "expense").reduce((sum, i) => sum + i.shown, 0);
+  const dueIn = due.filter((i) => i.type === "income").reduce((sum, i) => sum + i.shown, 0);
 
   const add = (ids: number[], amount?: string) =>
     startTransition(async () => {
@@ -77,8 +85,8 @@ export function RecurringEntries({
       {due.length > 0 ? (
         <p className="mb-2 text-xs font-semibold text-muted">
           Still to add for {monthLabel}:
-          {dueOut > 0 ? <b className="text-pink"> −{formatINR(dueOut)}</b> : null}
-          {dueIn > 0 ? <b className="text-green"> +{formatINR(dueIn)}</b> : null}
+          {dueOut > 0 ? <b className="text-pink"> −{formatMoney(dueOut, currency)}</b> : null}
+          {dueIn > 0 ? <b className="text-green"> +{formatMoney(dueIn, currency)}</b> : null}
         </p>
       ) : null}
 
@@ -95,7 +103,7 @@ export function RecurringEntries({
                 }}
               >
                 <label className="min-w-0 flex-1 text-sm font-bold">
-                  {item.source} <span className="font-semibold text-muted">for {monthLabel}</span>
+                  {item.source} <span className="font-semibold text-muted">for {monthLabel}, in {currencySymbol(item.currency)}</span>
                   <Input
                     autoFocus
                     inputMode="decimal"
@@ -114,7 +122,7 @@ export function RecurringEntries({
                   </Button>
                 </div>
                 <p className="w-full text-[11px] font-semibold text-muted">
-                  Only this month changes; it stays {formatINR(item.amount)} from next month.
+                  Only this month changes; it stays {formatMoney(item.amount, item.currency, true)} from next month.
                 </p>
               </form>
             </li>
@@ -137,7 +145,7 @@ export function RecurringEntries({
               </div>
               <span className={clsx("shrink-0 text-sm font-bold", item.type === "income" ? "text-green" : "text-pink")}>
                 {item.type === "income" ? "+" : "−"}
-                {formatINR(item.amount)}
+                {formatMoney(item.amount, item.currency, true)}
               </span>
               {!item.added ? (
                 <button
@@ -176,7 +184,7 @@ export function RecurringEntries({
 
       {formOpen ? (
         <form
-          className="brut-border mt-2 grid grid-cols-2 gap-2 rounded-md bg-background p-3 @2xl:grid-cols-[auto_minmax(0,1fr)_7rem_9rem_6rem_auto] @2xl:items-center"
+          className="brut-border mt-2 grid grid-cols-2 gap-2 rounded-md bg-background p-3 @2xl:grid-cols-[auto_minmax(0,1fr)_10rem_9rem_6rem_auto] @2xl:items-center"
           onSubmit={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -211,7 +219,19 @@ export function RecurringEntries({
             ))}
           </div>
           <Input name="source" placeholder={type === "income" ? "e.g. Salary" : "e.g. Rent"} aria-label="Name" className="col-span-2 @2xl:col-span-1" required />
-          <Input name="amount" inputMode="decimal" placeholder="₹ 0.00" aria-label="Amount" required />
+          <input type="hidden" name="currency" value={newCurrency} />
+          <div className="flex min-w-0 gap-1">
+            <Select
+              aria-label="Currency"
+              value={newCurrency}
+              onChange={(event) => setNewCurrency(event.target.value === "EUR" ? "EUR" : "INR")}
+              className="!w-auto"
+            >
+              <option value="INR">₹</option>
+              <option value="EUR">€</option>
+            </Select>
+            <Input name="amount" inputMode="decimal" placeholder="0.00" aria-label="Amount" className="min-w-0" required />
+          </div>
           {type === "expense" ? (
             <Select name="category" aria-label="Category" defaultValue="Housing">
               {EXPENSE_CATEGORIES.map((c) => (

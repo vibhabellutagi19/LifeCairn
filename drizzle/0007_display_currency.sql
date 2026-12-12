@@ -1,0 +1,2 @@
+ALTER TABLE "finance_recurring" ADD COLUMN "currency" varchar(3) DEFAULT 'INR' NOT NULL;--> statement-breakpoint
+ALTER TABLE "user_settings" ADD COLUMN "display_currency" varchar(3) DEFAULT 'INR' NOT NULL;

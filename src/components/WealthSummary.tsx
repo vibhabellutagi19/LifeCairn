@@ -7,13 +7,14 @@ import { Card } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { PrivacyToggle } from "@/components/PrivacyBlur";
 import { financeHref, formatMonthLabel, formatSignedTotals } from "@/lib/financeView";
-import { CURRENCIES, formatDateShort, formatMoney, type CurrencyTotals } from "@/lib/format";
+import { CURRENCIES, formatDateShort, formatMoney, type Currency, type CurrencyTotals } from "@/lib/format";
 
 const label = "text-[11px] font-bold uppercase tracking-wide";
 
 export function WealthSummary({
   totals,
   eurToInr,
+  shown,
   rateEditor,
   change,
   returns,
@@ -24,6 +25,8 @@ export function WealthSummary({
   totals: CurrencyTotals;
   /** ₹ per €, when set: shows INR and EUR as one total. */
   eurToInr: number | null;
+  /** The ₹/€ switch: the combined total is in this currency. */
+  shown: Currency;
   rateEditor?: React.ReactNode;
   /** Difference between the last two snapshots. */
   change: { totals: CurrencyTotals; from: string; to: string } | null;
@@ -34,10 +37,17 @@ export function WealthSummary({
   savedOn: string | null;
 }) {
   const held = CURRENCIES.filter((c) => totals[c] !== 0);
-  const combined = eurToInr && held.length > 1 ? totals.INR + totals.EUR * eurToInr : null;
+  // One combined figure in the shown currency, when the rate allows it and it adds anything
+  // (savings held in more than one currency, or only in the other one).
+  const combined =
+    eurToInr && held.some((c) => c !== shown)
+      ? shown === "EUR"
+        ? totals.EUR + totals.INR / eurToInr
+        : totals.INR + totals.EUR * eurToInr
+      : null;
   const headline =
     combined !== null
-      ? [formatMoney(combined, "INR")]
+      ? [formatMoney(combined, shown)]
       : held.length > 0
         ? held.map((c) => formatMoney(totals[c], c))
         : [formatMoney(0, "INR")];

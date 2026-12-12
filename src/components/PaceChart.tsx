@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { formatINR } from "@/lib/format";
+import { formatMoney, type Currency } from "@/lib/format";
 
 const W = 640;
 const H = 220;
 const PAD = { top: 14, right: 14, bottom: 26, left: 14 };
 
 /**
- * Cumulative spending through the month against income. One ₹ axis.
+ * Cumulative spending through the month against income. One axis, in the shown currency.
  * `daily[i]` is what was spent on day i+1; `uptoDay` is the last day with data
  * (today for the current month), after which a dashed projection continues.
  */
@@ -17,13 +17,16 @@ export function PaceChart({
   income,
   uptoDay,
   monthLabel,
+  currency,
 }: {
+  currency: Currency;
   daily: number[];
   income: number;
   uptoDay: number;
   monthLabel: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const money = (value: number) => formatMoney(value, currency);
   const days = daily.length;
   const cumulative: number[] = [];
   daily.forEach((v, i) => cumulative.push((cumulative[i - 1] ?? 0) + v));
@@ -49,8 +52,8 @@ export function PaceChart({
   return (
     <figure className="relative">
       <figcaption className="sr-only">
-        Cumulative spending in {monthLabel}: {formatINR(spentSoFar)} by day {uptoDay} of {days}, against income of{" "}
-        {formatINR(income)}.
+        Cumulative spending in {monthLabel}: {money(spentSoFar)} by day {uptoDay} of {days}, against income of{" "}
+        {money(income)}.
       </figcaption>
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-bold text-muted" aria-hidden>
         <span className="flex items-center gap-1.5">
@@ -106,7 +109,7 @@ export function PaceChart({
               strokeDasharray="6 5"
             />
             <text x={W - PAD.right} y={y(income) - 6} textAnchor="end" className="fill-ink text-[11px] font-bold">
-              Income {formatINR(income)}
+              Income {money(income)}
             </text>
           </>
         ) : null}
@@ -169,10 +172,10 @@ export function PaceChart({
         >
           <p className="font-bold">Day {hovered}</p>
           <p className="font-semibold text-muted">
-            Spent that day <span className="font-bold text-ink">{formatINR(daily[hovered - 1])}</span>
+            Spent that day <span className="font-bold text-ink">{money(daily[hovered - 1])}</span>
           </p>
           <p className="font-semibold text-muted">
-            Total so far <span className="font-bold text-ink">{formatINR(cumulative[hovered - 1])}</span>
+            Total so far <span className="font-bold text-ink">{money(cumulative[hovered - 1])}</span>
           </p>
         </div>
       ) : null}

@@ -14,6 +14,8 @@ import {
 import { requireModule } from "@/lib/moduleSettings";
 import { buildReport, parsePeriod } from "@/lib/financeReport";
 import { financeHref } from "@/lib/financeView";
+import { moneyView } from "@/lib/moneyView";
+import { CurrencySwitch } from "@/components/CurrencySwitch";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +26,7 @@ export default async function FinanceReportsPage({
 }) {
   const userId = await requireModule("finance");
   const period = parsePeriod(await searchParams);
-  const report = await buildReport(userId, period);
+  const [report, view] = await Promise.all([buildReport(userId, period), moneyView(userId)]);
   const isMonth = period.kind === "month";
   const empty = report.income === 0 && report.expense === 0;
 
@@ -39,6 +41,11 @@ export default async function FinanceReportsPage({
       <PageHeader
         title={isMonth ? `${period.label} in review` : `Report: ${period.label}`}
         subtitle="What came in, what went out, how it compares with a usual month, and how your savings moved."
+        action={
+          <div className="print:hidden">
+            <CurrencySwitch currency={view.currency} hasRate={view.eurToInr !== null} />
+          </div>
+        }
       />
       <PeriodPicker period={period} />
 

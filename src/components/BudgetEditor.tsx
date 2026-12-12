@@ -4,9 +4,11 @@ import { useId, useRef, useState, useTransition } from "react";
 import { Button, Input } from "@/components/ui";
 import { saveBudgets } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES, categoryColor } from "@/lib/financeCategories";
+import { currencySymbol, type Currency } from "@/lib/format";
 
 /** "Budgets" button on the By category card: a monthly limit per category. */
-export function BudgetEditor({ budgets }: { budgets: Record<string, number> }) {
+/** Limits are shown and typed in the shown currency; saveBudgets stores them in INR. */
+export function BudgetEditor({ budgets, currency }: { budgets: Record<string, number>; currency: Currency }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [error, setError] = useState<string | null>(null);
@@ -61,8 +63,8 @@ export function BudgetEditor({ budgets }: { budgets: Record<string, number> }) {
                 <Input
                   name={`budget-${category}`}
                   inputMode="decimal"
-                  placeholder="₹ —"
-                  defaultValue={budgets[category] !== undefined ? String(budgets[category]) : ""}
+                  placeholder={`${currencySymbol(currency)} —`}
+                  defaultValue={budgets[category] !== undefined ? String(Math.round(budgets[category] * 100) / 100) : ""}
                   className="min-w-0"
                 />
               </label>

@@ -30,9 +30,9 @@ import type { ModuleKey } from "@/lib/modules";
 import { isActiveOnDate, rankFocusTasks } from "@/lib/focusNext";
 import { computeHabitStats } from "@/lib/habitStats";
 import { currentMonthKey, isISODate, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
-import { formatCurrencyTotals, formatDateLong, formatDateShort, formatINR, sumByCurrency } from "@/lib/format";
+import { formatCurrencyTotals, formatDateLong, formatDateShort, formatMoney, fromINR, sumByCurrency } from "@/lib/format";
 import { isOpenTask } from "@/lib/taskStatus";
-import { eurToInrRate } from "@/lib/entryMoney";
+import { entryShownSql, moneyView } from "@/lib/moneyView";
 import { netWorthChange } from "@/lib/wealthChange";
 import { loadMainGoals } from "@/lib/mainGoals";
 import { MainGoalsCard } from "@/components/MainGoalsCard";
@@ -69,6 +69,10 @@ export default async function DashboardPage({
   const weekDays = Array.from({ length: 7 }, (_, index) => shiftDateISO(week.start, index));
   const monthKey = currentMonthKey();
   const { start: monthStart, end: monthEnd } = monthRangeISO(monthKey);
+  // The ₹/€ switch: Finance figures here match the Finance page.
+  const view = await moneyView(userId);
+  const eurToInr = view.eurToInr;
+  const money = (value: number) => formatMoney(value, view.currency);
 
   const [
     weekTasks,
@@ -80,7 +84,6 @@ export default async function DashboardPage({
     activeHabits,
     allHabitLogs,
     leftoverTasks,
-    eurToInr,
   ] = await Promise.all([
     db
       .select()
@@ -91,7 +94,7 @@ export default async function DashboardPage({
     db.select().from(milestones).where(eq(milestones.userId, userId)),
     db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
     db
-      .select({ total: sql<string>`coalesce(sum(${financeEntries.amount}), 0)` })
+      .select({ total: sql<string>`coalesce(sum(${entryShownSql(view)}), 0)` })
       .from(financeEntries)
       .where(
         and(
@@ -137,7 +140,6 @@ export default async function DashboardPage({
         )
       )
       .orderBy(tasks.date, tasks.sortOrder, tasks.id),
-    eurToInrRate(userId),
   ]);
 
   // Switched-off modules contribute nothing to the dashboard.
@@ -628,7 +630,9 @@ export default async function DashboardPage({
             </div>
             <div className="mt-7">
               <p className="text-xs font-bold uppercase tracking-wide text-muted">Net worth</p>
-              <p className="font-display text-3xl font-bold">{formatCurrencyTotals(netWorth)}</p>
+              <p className="font-display text-3xl font-bold">
+                {view.currency === "EUR" ? money(fromINR(netWorth.INR, view)) : formatCurrencyTotals(netWorth)}
+              </p>
               {worthMoved && Math.round(worthMoved.amount) !== 0 ? (
                 <p
                   className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${
@@ -636,14 +640,14 @@ export default async function DashboardPage({
                   }`}
                 >
                   <span aria-hidden>{worthMoved.amount > 0 ? "▲" : "▼"}</span>
-                  {formatINR(Math.abs(worthMoved.amount))} {worthMoved.amount > 0 ? "more" : "less"} than{" "}
+                  {money(fromINR(Math.abs(worthMoved.amount), view))} {worthMoved.amount > 0 ? "more" : "less"} than{" "}
                   {formatMonthLabel(worthMoved.since)}
                 </p>
               ) : null}
             </div>
             <div className="my-5 h-px bg-ink/15" />
             <p className="text-xs font-bold uppercase tracking-wide text-muted">Income this month</p>
-            <p className="font-display text-2xl font-bold text-blue">{formatINR(monthIncomeTotal)}</p>
+            <p className="font-display text-2xl font-bold text-blue">{money(monthIncomeTotal)}</p>
             <Link
               href="/finance"
               className="brut-border brut-shadow-sm brut-press mt-6 inline-flex items-center gap-2 rounded-full bg-blue px-4 py-2 text-sm font-bold text-white"

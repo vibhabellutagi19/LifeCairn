@@ -7,7 +7,7 @@ import { QuickExpense } from "@/components/QuickExpense";
 import { createFinanceEntry } from "@/lib/actions/finance";
 import { EXPENSE_CATEGORIES, categoryColor, matchMerchant, type Merchant } from "@/lib/financeCategories";
 import { parseEntry } from "@/lib/telegram/parse";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, type Currency } from "@/lib/format";
 
 export const ONE_LINE_INPUT_ID = "one-line-log";
 
@@ -18,11 +18,12 @@ function chipDate(iso: string, today: string) {
 
 /**
  * Log an expense in one line, the same way as the Telegram bot:
- * "250 Swiggy #trip yesterday" ("€12 Lidl" for euros). What it understood shows as chips before
+ * "250 Swiggy #trip yesterday". A plain number is in the shown currency (the ₹/€
+ * switch); "€12" or "₹250" says otherwise. What it understood shows as chips before
  * saving; the category can be changed there. "Use the form" switches to the
  * field-by-field Quick log.
  */
-export function OneLineLog({ today, merchants }: { today: string; merchants: Merchant[] }) {
+export function OneLineLog({ today, merchants, currency }: { today: string; merchants: Merchant[]; currency: Currency }) {
   const helpId = useId();
   const [text, setText] = useState("");
   const [category, setCategory] = useState<string | null>(null); // user's pick, overrides the guess
@@ -31,7 +32,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
   const [added, setAdded] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  const parsed = text.trim() ? parseEntry(text, "expense", today) : null;
+  const parsed = text.trim() ? parseEntry(text, "expense", today, currency) : null;
   const entry = parsed?.ok ? parsed.entry : null;
   // Category: typed name > what you used for this place before > hint word > Other.
   const learned = entry ? matchMerchant(merchants, entry.source)?.category ?? null : null;
@@ -58,7 +59,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
         return;
       }
       setError(null);
-      setAdded(`${formatMoney(entry.amount, entry.currency)} · ${entry.source}`);
+      setAdded(`${formatMoney(entry.amount, entry.currency, true)} · ${entry.source}`);
       setText("");
       setCategory(null);
       document.getElementById(ONE_LINE_INPUT_ID)?.focus();
@@ -68,7 +69,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
   if (mode === "form") {
     return (
       <div>
-        <QuickExpense defaultDate={today} merchants={merchants} />
+        <QuickExpense defaultDate={today} merchants={merchants} currency={currency} />
         <button
           type="button"
           onClick={() => setMode("line")}
@@ -100,7 +101,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
             setError(null);
             setAdded(null);
           }}
-          placeholder="250 Swiggy #trip yesterday"
+          placeholder={currency === "EUR" ? "12 Lidl #trip yesterday" : "250 Swiggy #trip yesterday"}
           autoComplete="off"
           enterKeyHint="send"
           aria-describedby={helpId}
@@ -116,7 +117,7 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
         {entry ? (
           <>
             <span className="text-xs font-semibold text-muted">Reads as</span>
-            <span className={chip}>{formatMoney(entry.amount, entry.currency)}</span>
+            <span className={chip}>{formatMoney(entry.amount, entry.currency, true)}</span>
             <span className={clsx(chip, "max-w-[12rem] truncate")}>{entry.source}</span>
             <label className={clsx(chip, "flex items-center gap-1.5 py-0.5 pr-1")}>
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(shownCategory) }} />
@@ -146,7 +147,8 @@ export function OneLineLog({ today, merchants }: { today: string; merchants: Mer
           <span className="text-xs font-bold text-green">✓ Added {added}</span>
         ) : (
           <span className="text-xs font-semibold text-muted">
-            Amount (<b>€12</b> for euros), what, then optional <b>#tags</b> and a day: <b>yesterday</b>, <b>fri</b>, <b>3/11</b>.
+            Amount in {currency === "EUR" ? "euros" : "rupees"} (<b>{currency === "EUR" ? "₹250" : "€12"}</b> for{" "}
+            {currency === "EUR" ? "rupees" : "euros"}), what, then optional <b>#tags</b> and a day: <b>yesterday</b>, <b>fri</b>, <b>3/11</b>.
           </span>
         )}
       </div>

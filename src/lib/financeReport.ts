@@ -17,7 +17,8 @@ import {
 import { currentMonthKey, monthRangeISO, shiftMonthKey, todayISO } from "@/lib/dates";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
 import { depositTermsOf, summarizeDeposit } from "@/lib/deposits";
-import { CURRENCIES, type Currency } from "@/lib/format";
+import { CURRENCIES, entryShown, fromINR, type Currency } from "@/lib/format";
+import { moneyView } from "@/lib/moneyView";
 
 /* ------------------------------------------------------------------ */
 /* Periods                                                             */
@@ -156,6 +157,8 @@ export type Highlights = {
 
 export type FinanceReport = {
   period: Period;
+  /** Every cash-flow figure (income, budgets, tags...) is in this currency: the ₹/€ switch. Wealth moves keep their own. */
+  shownCurrency: Currency;
   income: number;
   expense: number;
   kept: number;
@@ -206,6 +209,7 @@ export async function buildReport(userId: string, period: Period): Promise<Finan
   // month ever (rank); fetch from the earliest of those.
   const fetchFrom = isMonth ? "2000-01-01" : baselineStart;
 
+  const view = await moneyView(userId);
   const [rows, budgetRows, targetRows, snapshotRows, accounts] = await Promise.all([
     db
       .select({
@@ -214,6 +218,8 @@ export async function buildReport(userId: string, period: Period): Promise<Finan
         source: financeEntries.source,
         category: financeEntries.category,
         amount: financeEntries.amount,
+        currency: financeEntries.currency,
+        originalAmount: financeEntries.originalAmount,
         tags: financeEntries.tags,
       })
       .from(financeEntries)
@@ -237,11 +243,11 @@ export async function buildReport(userId: string, period: Period): Promise<Finan
     isMonth ? db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)) : Promise.resolve([]),
   ]);
 
-  const entries = rows.map((r) => ({ ...r, amount: Number(r.amount), month: r.date.slice(0, 7) }));
+  const entries = rows.map((r) => ({ ...r, amount: entryShown(r, view), month: r.date.slice(0, 7) }));
   const inPeriod = entries.filter((e) => e.date >= start && e.date <= end);
   const expenses = inPeriod.filter((e) => e.type === "expense");
   const incomes = inPeriod.filter((e) => e.type === "income");
-  const targetsByMonth = new Map(targetRows.map((t) => [t.month, Number(t.targetAmount)]));
+  const targetsByMonth = new Map(targetRows.map((t) => [t.month, fromINR(t.targetAmount, view)]));
 
   const figuresFor = (month: string): MonthFigures => {
     const mine = entries.filter((e) => e.month === month);
@@ -310,7 +316,7 @@ export async function buildReport(userId: string, period: Period): Promise<Finan
 
   const budgets = budgetRows
     .map((b) => {
-      const limit = Number(b.amount);
+      const limit = fromINR(b.amount, view);
       const perMonthSpent = period.months.map((m) =>
         sum(expenses.filter((e) => e.month === m && e.category === b.category).map((e) => e.amount))
       );
@@ -412,6 +418,7 @@ export async function buildReport(userId: string, period: Period): Promise<Finan
 
   return {
     period,
+    shownCurrency: view.currency,
     income,
     expense,
     kept: income - expense,

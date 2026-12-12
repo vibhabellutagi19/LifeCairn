@@ -16,7 +16,8 @@ import {
 import { Badge, Card } from "@/components/ui";
 import { getDisabledModules, requireModule } from "@/lib/moduleSettings";
 import type { ModuleKey } from "@/lib/modules";
-import { formatDateShort, formatINR } from "@/lib/format";
+import { entryShown, formatDateShort, formatMoney } from "@/lib/format";
+import { moneyView } from "@/lib/moneyView";
 import { currentMonthKey, isISODate, monthRangeISO, shiftDateISO, todayISO, weekRangeISO } from "@/lib/dates";
 import { resolveMonth } from "@/lib/financeView";
 import { clsx } from "clsx";
@@ -59,7 +60,9 @@ async function loadPeriod(range: Range, today: string, userId: string) {
     db.select({ habitId: habitLogs.habitId, date: habitLogs.date }).from(habitLogs)
       .where(eq(habitLogs.userId, userId)),
     db.select().from(pomodoroSessions).where(inRange(pomodoroSessions.date, pomodoroSessions.userId)),
-    db.select({ type: financeEntries.type, amount: financeEntries.amount }).from(financeEntries).where(inRange(financeEntries.date, financeEntries.userId)),
+    db
+      .select({ type: financeEntries.type, amount: financeEntries.amount, currency: financeEntries.currency, originalAmount: financeEntries.originalAmount })
+      .from(financeEntries).where(inRange(financeEntries.date, financeEntries.userId)),
     db
       .select({ id: milestones.id, title: milestones.title, status: milestones.status, targetDate: milestones.targetDate, roadmap: roadmaps.title })
       .from(milestones)
@@ -117,8 +120,10 @@ async function loadPeriod(range: Range, today: string, userId: string) {
   const focusMinutes = pomodoros.reduce((sum, p) => sum + p.minutes, 0);
   const topFocus = [...focusByTask.entries()].sort((a, b) => b[1] - a[1])[0];
 
-  const income = money.filter((m) => m.type === "income").reduce((sum, m) => sum + Number(m.amount), 0);
-  const expense = money.filter((m) => m.type === "expense").reduce((sum, m) => sum + Number(m.amount), 0);
+  // In the ₹/€ switch's currency, as on the Finance page.
+  const view = await moneyView(userId);
+  const income = money.filter((m) => m.type === "income").reduce((sum, m) => sum + entryShown(m, view), 0);
+  const expense = money.filter((m) => m.type === "expense").reduce((sum, m) => sum + entryShown(m, view), 0);
 
   return {
     days,
@@ -183,6 +188,8 @@ export default async function ReviewPage({
   const userId = await requireModule("review");
   const disabledModules = await getDisabledModules(userId);
   const on = (key: ModuleKey) => !disabledModules.includes(key);
+  const shownCurrency = (await moneyView(userId)).currency;
+  const money = (value: number) => formatMoney(value, shownCurrency);
   const { period: periodParam, anchor: anchorParam } = await searchParams;
   const period = periodParam === "month" ? "month" : "week";
   const today = todayISO();
@@ -437,15 +444,15 @@ export default async function ReviewPage({
 
         {on("finance") ? (
         <AreaCard emoji="💰" title="Money" href="/finance" accent="border-t-green">
-          <p className={clsx("font-display text-4xl font-bold", now.money.net < 0 && "text-pink")}>{formatINR(now.money.net)}</p>
+          <p className={clsx("font-display text-4xl font-bold", now.money.net < 0 && "text-pink")}>{money(now.money.net)}</p>
           <p className="text-sm font-semibold text-muted">net cash flow</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-xl border-2 border-ink/10 bg-green/10 p-3">
-              <p className="font-display text-xl font-bold text-green">+{formatINR(now.money.income)}</p>
+              <p className="font-display text-xl font-bold text-green">+{money(now.money.income)}</p>
               <p className="text-[11px] font-semibold text-muted">income</p>
             </div>
             <div className="rounded-xl border-2 border-ink/10 bg-pink/10 p-3">
-              <p className="font-display text-xl font-bold text-pink">−{formatINR(now.money.expense)}</p>
+              <p className="font-display text-xl font-bold text-pink">−{money(now.money.expense)}</p>
               <p className="text-[11px] font-semibold text-muted">expenses</p>
             </div>
           </div>

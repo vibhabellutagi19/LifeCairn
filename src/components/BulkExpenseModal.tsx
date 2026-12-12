@@ -26,14 +26,14 @@ function rowError(row: Row) {
   return null;
 }
 
-export function BulkExpenseModal({ defaultDate }: { defaultDate: string }) {
+export function BulkExpenseModal({ defaultDate, currency: shownCurrency }: { defaultDate: string; currency: "INR" | "EUR" }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [isPending, startTransition] = useTransition();
   const [showErrors, setShowErrors] = useState(false);
   // Shared defaults so a trip can be logged without retyping the tag each row.
   const [sharedTags, setSharedTags] = useState("");
-  const [currency, setCurrency] = useState<"INR" | "EUR">("INR");
+  const [currency, setCurrency] = useState<"INR" | "EUR">(shownCurrency);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const blankRow = (from?: Row): Row => ({

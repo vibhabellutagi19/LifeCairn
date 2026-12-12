@@ -3,7 +3,7 @@ import { todayISO } from "@/lib/dates";
 
 export type ParsedEntry = {
   amount: number;
-  /** EUR when the amount was written with €, e.g. "€12 Lidl"; otherwise INR. */
+  /** EUR for "€12 Lidl", INR for "₹250 Swiggy"; a plain number is in the user's shown currency. */
   currency: "INR" | "EUR";
   source: string;
   category: ExpenseCategory | null;
@@ -106,18 +106,25 @@ function asCategory(word: string): ExpenseCategory | null {
 
 /**
  * "12.50 Lidl food #goa-trip yesterday" → amount 12.5, source "Lidl",
- * (written "€12.50" it is a euro amount),
+ * (written "€12.50" it is a euro amount, "₹250" rupees, a plain number is in
+ * `plainCurrency`, the user's shown currency),
  * category Food, tags [goa-trip], date yesterday. The amount may come first or
  * last; an exact category name is taken out of the description.
  */
-export function parseEntry(text: string, kind: "expense" | "income", today: string = todayISO()): ParseResult {
+export function parseEntry(
+  text: string,
+  kind: "expense" | "income",
+  today: string = todayISO(),
+  plainCurrency: "INR" | "EUR" = "INR"
+): ParseResult {
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   const amountIndex = tokens.findIndex((t) => parseAmount(t) !== null);
   if (amountIndex === -1) {
     return { ok: false, error: "I couldn't find an amount." };
   }
   const amount = parseAmount(tokens[amountIndex])!;
-  const currency = tokens[amountIndex].includes("€") ? "EUR" : "INR";
+  const written = tokens[amountIndex];
+  const currency = written.includes("€") ? "EUR" : written.includes("₹") ? "INR" : plainCurrency;
   let words = tokens.filter((_, i) => i !== amountIndex);
 
   const tags = kind === "expense" ? parseTags(words.filter((w) => w.startsWith("#")).map((w) => w.slice(1)).join(",")) : [];

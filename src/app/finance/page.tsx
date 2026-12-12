@@ -28,7 +28,19 @@ import { FinanceEntryModal } from "@/components/FinanceEntryModal";
 import { FinanceEntryRow } from "@/components/FinanceEntryRow";
 import { currentMonthKey, daysInMonthISO, monthRangeISO, shiftMonthKey, todayISO } from "@/lib/dates";
 import { EXPENSE_CATEGORIES, categoryColor, isExpenseCategory, type Merchant } from "@/lib/financeCategories";
-import { CURRENCIES, formatDateLong, formatDateShort, formatINR, formatMoney, sumByCurrency } from "@/lib/format";
+import {
+  CURRENCIES,
+  entryShown,
+  formatDateLong,
+  formatDateShort,
+  formatMoney,
+  fromINR,
+  regularShown,
+  sumByCurrency,
+  type MoneyView,
+} from "@/lib/format";
+import { entryShownSql, moneyView } from "@/lib/moneyView";
+import { CurrencySwitch } from "@/components/CurrencySwitch";
 import { financeHref, formatMonthLabel, resolveMonth } from "@/lib/financeView";
 import { depositTermsOf, summarizeDeposit } from "@/lib/deposits";
 
@@ -46,8 +58,11 @@ function groupBy<T>(rows: T[], key: (row: T) => string) {
   return [...groups.entries()];
 }
 
-function sumAmounts(rows: { amount: string }[]) {
-  return rows.reduce((sum, row) => sum + Number(row.amount), 0);
+type EntryAmount = { amount: string; currency: string; originalAmount: string | null };
+
+/** Total of entries in the shown currency (the ₹/€ switch). */
+function sumAmounts(rows: EntryAmount[], view: MoneyView) {
+  return rows.reduce((total, row) => total + entryShown(row, view), 0);
 }
 
 export default async function FinancePage({
@@ -56,6 +71,10 @@ export default async function FinancePage({
   searchParams: Promise<{ month?: string; q?: string; tag?: string; cat?: string; day?: string }>;
 }) {
   const userId = await requireModule("finance");
+  const view = await moneyView(userId);
+  const currency = view.currency;
+  const money = (value: number | string) => formatMoney(value, currency);
+  const sum = (rows: EntryAmount[]) => sumAmounts(rows, view);
   const { month: requestedMonth, q: rawQuery, tag: rawTag, cat: rawCat, day: rawDay } = await searchParams;
   const monthKey = currentMonthKey();
   const selectedMonth = resolveMonth(requestedMonth);
@@ -119,7 +138,7 @@ export default async function FinancePage({
       .select({
         month: trendMonthExpr,
         type: financeEntries.type,
-        total: sql<string>`coalesce(sum(${financeEntries.amount}), 0)`,
+        total: sql<string>`coalesce(sum(${entryShownSql(view)}), 0)`,
       })
       .from(financeEntries)
       .where(
@@ -149,14 +168,14 @@ export default async function FinancePage({
 
   const incomeEntries = monthEntries.filter((entry) => entry.type === "income");
   const expenseEntries = monthEntries.filter((entry) => entry.type === "expense");
-  const income = sumAmounts(incomeEntries);
-  const expense = sumAmounts(expenseEntries);
+  const income = sum(incomeEntries);
+  const expense = sum(expenseEntries);
 
   // Month pulse: spending per day, up to today for the current month.
   const isCurrentMonth = selectedMonth === monthKey;
   const monthDays = daysInMonthISO(selectedMonth);
   const daily = monthDays.map((day) =>
-    sumAmounts(expenseEntries.filter((entry) => entry.date === day))
+    sum(expenseEntries.filter((entry) => entry.date === day))
   );
   const uptoDay = isCurrentMonth ? Number(todayISO().slice(8, 10)) : monthDays.length;
 
@@ -169,8 +188,8 @@ export default async function FinancePage({
   const trendMonths = [-5, -4, -3, -2, -1, 0].map((offset) => monthTrend(shiftMonthKey(selectedMonth, offset)));
   const yearMonths = Array.from({ length: 12 }, (_, i) => monthTrend(`${year}-${String(i + 1).padStart(2, "0")}`));
 
-  const budgets = Object.fromEntries(budgetRows.map((b) => [b.category, Number(b.amount)]));
-  const incomeTarget = targetRow ? Number(targetRow.targetAmount) : null;
+  const budgets = Object.fromEntries(budgetRows.map((b) => [b.category, fromINR(b.amount, view)]));
+  const incomeTarget = targetRow ? fromINR(targetRow.targetAmount, view) : null;
   const eurToInr = settings?.eurToInr ? Number(settings.eurToInr) : null;
   const addedRecurring = new Set(monthEntries.map((entry) => entry.recurringId).filter((id) => id !== null));
   const recurringItems: RecurringItem[] = recurringRows.map((item) => ({
@@ -179,6 +198,8 @@ export default async function FinancePage({
     source: item.source,
     category: item.category,
     amount: Number(item.amount),
+    currency: item.currency === "EUR" ? "EUR" : "INR",
+    shown: regularShown(item, view),
     dayOfMonth: item.dayOfMonth,
     added: addedRecurring.has(item.id),
   }));
@@ -200,7 +221,7 @@ export default async function FinancePage({
     category,
     total: expenseEntries
       .filter((entry) => entry.category === category)
-      .reduce((sum, entry) => sum + Number(entry.amount), 0),
+      .reduce((total, entry) => total + entryShown(entry, view), 0),
   }))
     .filter(({ total }) => total > 0)
     .sort((a, b) => b.total - a.total);
@@ -210,7 +231,7 @@ export default async function FinancePage({
   for (const entry of expenseEntries) {
     for (const tag of entry.tags) {
       const t = tagTotals.get(tag) ?? { total: 0, count: 0 };
-      tagTotals.set(tag, { total: t.total + Number(entry.amount), count: t.count + 1 });
+      tagTotals.set(tag, { total: t.total + entryShown(entry, view), count: t.count + 1 });
     }
   }
   const monthTags = [...tagTotals.entries()]
@@ -227,11 +248,11 @@ export default async function FinancePage({
       (!activeCategory || entry.category === activeCategory) &&
       (!activeDay || entry.date === activeDay)
   );
-  const shownTotal = sumAmounts(shownExpenses);
+  const shownTotal = sum(shownExpenses);
   const activeTagCategories = activeTag
     ? EXPENSE_CATEGORIES.map((category) => ({
         category,
-        total: sumAmounts(shownExpenses.filter((entry) => entry.category === category)),
+        total: sum(shownExpenses.filter((entry) => entry.category === category)),
       }))
         .filter(({ total }) => total > 0)
         .sort((a, b) => b.total - a.total)
@@ -277,12 +298,12 @@ export default async function FinancePage({
   const latestEntries = monthEntries.slice(0, 4);
 
   // Receipt and calendar extras.
-  const regularsDue = recurringItems.filter((i) => !i.added && i.type === "expense").reduce((sum, i) => sum + i.amount, 0);
+  const regularsDue = recurringItems.filter((i) => !i.added && i.type === "expense").reduce((total, i) => total + i.shown, 0);
   const biggestIndex = daily.reduce((best, v, i) => (v > daily[best] ? i : best), 0);
   const biggestDayISO = monthDays[biggestIndex];
   const biggestDayEntries = expenseEntries
     .filter((entry) => entry.date === biggestDayISO)
-    .sort((a, b) => Number(b.amount) - Number(a.amount));
+    .sort((a, b) => entryShown(b, view) - entryShown(a, view));
   const biggestDay =
     daily[biggestIndex] > 0 && biggestDayEntries[0]
       ? {
@@ -297,15 +318,18 @@ export default async function FinancePage({
 
   return (
     <div className="pb-24 md:pb-0">
-      <FinanceThumbBar defaultDate={defaultEntryDate} />
+      <FinanceThumbBar defaultDate={defaultEntryDate} currency={currency} />
       <PageHeader
         title="Finance"
         subtitle="What came in, what went out, and what you've built up."
         action={
           // Expenses are logged in Quick log below; these are the other ways in.
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap [&>button]:w-full sm:[&>button]:w-auto">
-            <FinanceEntryModal type="income" defaultDate={defaultEntryDate} />
-            <BulkExpenseModal defaultDate={defaultEntryDate} />
+            <div className="col-span-2 flex justify-end sm:col-span-1">
+              <CurrencySwitch currency={currency} hasRate={view.eurToInr !== null} />
+            </div>
+            <FinanceEntryModal type="income" defaultDate={defaultEntryDate} currency={currency} />
+            <BulkExpenseModal defaultDate={defaultEntryDate} currency={currency} />
             <Link
               href={`/finance/reports?${new URLSearchParams({ p: "month", at: selectedMonth })}`}
               className="brut-border brut-shadow-sm col-span-2 flex min-h-11 items-center justify-center rounded-md bg-yellow px-4 font-display text-sm font-bold sm:col-span-1"
@@ -356,10 +380,11 @@ export default async function FinancePage({
                 expense={expense}
                 regularsDue={regularsDue}
                 incomeTarget={incomeTarget}
+                currency={currency}
               />
             </div>
             <Card className="bg-yellow/40 lg:col-start-2 lg:row-start-1">
-              <OneLineLog today={defaultEntryDate} merchants={merchants} />
+              <OneLineLog today={defaultEntryDate} merchants={merchants} currency={currency} />
             {latestEntries.length > 0 ? (
               <div className="mt-3 border-t-2 border-ink/15 pt-3">
                 <div className="mb-1.5 flex items-baseline justify-between gap-2">
@@ -375,9 +400,11 @@ export default async function FinancePage({
                       <span className="min-w-0 flex-1 truncate font-semibold">{entry.source}</span>
                       <span className={`shrink-0 font-bold ${entry.type === "income" ? "text-green" : "text-pink"}`}>
                         {entry.type === "income" ? "+" : "−"}
-                        {formatINR(entry.amount)}
-                        {entry.currency === "EUR" && entry.originalAmount ? (
-                          <span className="ml-1 text-[11px] font-semibold text-muted">({formatMoney(entry.originalAmount, "EUR")})</span>
+                        {money(entryShown(entry, view))}
+                        {currency === "INR" && entry.currency === "EUR" && entry.originalAmount ? (
+                          <span className="ml-1 text-[11px] font-semibold text-muted">({formatMoney(entry.originalAmount, "EUR", true)})</span>
+                        ) : currency === "EUR" && entry.currency !== "EUR" ? (
+                          <span className="ml-1 text-[11px] font-semibold text-muted">({formatMoney(entry.amount, "INR")})</span>
                         ) : null}
                       </span>
                     </li>
@@ -396,13 +423,14 @@ export default async function FinancePage({
                   activeDay={activeDay}
                   hrefFor={dayHref}
                   biggestDay={biggestDay}
+                  currency={currency}
                 />
                 }
-                pace={<PaceChart daily={daily} income={income} uptoDay={uptoDay} monthLabel={monthLabel} />}
+                pace={<PaceChart daily={daily} income={income} uptoDay={uptoDay} monthLabel={monthLabel} currency={currency} />}
               />
             </div>
             <Card className="lg:col-start-1 lg:row-start-2">
-              <RecurringEntries month={selectedMonth} monthLabel={monthLabel} items={recurringItems} />
+              <RecurringEntries month={selectedMonth} monthLabel={monthLabel} items={recurringItems} currency={currency} />
             </Card>
           </div>
           {/* Folded away by default: the page is long, and these are for the occasional look back. */}
@@ -420,8 +448,8 @@ export default async function FinancePage({
               </span>
             </summary>
             <div className="space-y-4 border-t-3 border-ink p-3 sm:p-4">
-              <TrendBars months={trendMonths} selectedMonth={selectedMonth} />
-              <YearSummary year={year} months={yearMonths} selectedMonth={selectedMonth} />
+              <TrendBars months={trendMonths} selectedMonth={selectedMonth} currency={currency} />
+              <YearSummary year={year} months={yearMonths} selectedMonth={selectedMonth} currency={currency} />
             </div>
           </details>
         </div>
@@ -444,6 +472,7 @@ export default async function FinancePage({
             budgets={budgets}
             activeCategory={activeCategory}
             hrefFor={categoryHref}
+            currency={currency}
           />
           <div id="transactions" className="scroll-mt-48 md:scroll-mt-24">
           <Card>
@@ -546,7 +575,7 @@ export default async function FinancePage({
                       }`}
                     >
                       #{tag}
-                      <span className={activeTag === tag ? "text-white/80" : "text-muted"}>{formatINR(total)}</span>
+                      <span className={activeTag === tag ? "text-white/80" : "text-muted"}>{money(total)}</span>
                     </Link>
                   ))}
                 </div>
@@ -558,7 +587,7 @@ export default async function FinancePage({
                         #{activeTag} · {shownExpenses.length} {shownExpenses.length === 1 ? "expense" : "expenses"} ·{" "}
                         {expense > 0 ? Math.round((shownTotal / expense) * 100) : 0}% of {monthLabel}
                       </p>
-                      <p className="font-display text-xl font-bold text-pink">{formatINR(shownTotal)}</p>
+                      <p className="font-display text-xl font-bold text-pink">{money(shownTotal)}</p>
                     </div>
                     <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-surface" aria-hidden>
                       {activeTagCategories.map(({ category, total }) => (
@@ -574,7 +603,7 @@ export default async function FinancePage({
                         <li key={category} className="flex items-center gap-1.5 text-xs">
                           <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(category) }} />
                           <span className="font-bold uppercase text-muted">{category}</span>
-                          <span className="font-bold">{formatINR(total)}</span>
+                          <span className="font-bold">{money(total)}</span>
                         </li>
                       ))}
                     </ul>
@@ -595,9 +624,9 @@ export default async function FinancePage({
                   </p>
                   {searchResults.length > 0 ? (
                     <p className="font-display text-xl font-bold">
-                      {searchExpenses.length > 0 ? <span className="text-pink">−{formatINR(sumAmounts(searchExpenses))}</span> : null}
+                      {searchExpenses.length > 0 ? <span className="text-pink">−{money(sum(searchExpenses))}</span> : null}
                       {searchExpenses.length > 0 && searchIncome.length > 0 ? " · " : null}
-                      {searchIncome.length > 0 ? <span className="text-green">+{formatINR(sumAmounts(searchIncome))}</span> : null}
+                      {searchIncome.length > 0 ? <span className="text-green">+{money(sum(searchIncome))}</span> : null}
                     </p>
                   ) : null}
                 </div>
@@ -609,7 +638,7 @@ export default async function FinancePage({
                           {formatMonthLabel(month)}
                         </Link>
                         <span className="text-sm font-bold text-pink">
-                          {formatINR(sumAmounts(rows.filter((row) => row.type === "expense")))}
+                          {money(sum(rows.filter((row) => row.type === "expense")))}
                         </span>
                       </div>
                       <div className="space-y-2">
@@ -626,6 +655,7 @@ export default async function FinancePage({
                             currency={entry.currency}
                             originalAmount={entry.originalAmount}
                             notes={entry.notes}
+                            view={view}
                           />
                         ))}
                       </div>
@@ -641,7 +671,7 @@ export default async function FinancePage({
                       <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-pink" />
                       Expenses
                     </h4>
-                    <span className="font-display font-bold">{formatINR(shownTotal)}</span>
+                    <span className="font-display font-bold">{money(shownTotal)}</span>
                   </div>
                   {shownExpenses.length === 0 ? (
                     <EmptyState>{filtering ? "No expenses match this filter." : `No expenses logged for ${monthLabel}.`}</EmptyState>
@@ -651,7 +681,7 @@ export default async function FinancePage({
                         <div key={day}>
                           <div className="mb-1.5 flex items-baseline justify-between gap-3 px-1 text-xs font-bold uppercase tracking-wide text-muted">
                             <span>{formatDateLong(day)}</span>
-                            <span>{formatINR(sumAmounts(rows))}</span>
+                            <span>{money(sum(rows))}</span>
                           </div>
                           <div className="space-y-2">
                             {rows.map((entry) => (
@@ -667,6 +697,7 @@ export default async function FinancePage({
                                 currency={entry.currency}
                                 originalAmount={entry.originalAmount}
                                 notes={entry.notes}
+                                view={view}
                               />
                             ))}
                           </div>
@@ -682,7 +713,7 @@ export default async function FinancePage({
                       <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-blue" />
                       Income
                     </h4>
-                    <span className="font-display font-bold">{formatINR(income)}</span>
+                    <span className="font-display font-bold">{money(income)}</span>
                   </div>
                   {incomeEntries.length === 0 ? (
                     <EmptyState>No income logged for {monthLabel}.</EmptyState>
@@ -699,6 +730,7 @@ export default async function FinancePage({
                           currency={entry.currency}
                           originalAmount={entry.originalAmount}
                           notes={entry.notes}
+                          view={view}
                         />
                       ))}
                     </div>
@@ -730,9 +762,11 @@ export default async function FinancePage({
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Net worth</p>
               <p className="private-value font-display text-3xl font-bold">
-                {(netWorthCurrencies.length > 0 ? netWorthCurrencies : (["INR"] as const))
-                  .map((c) => formatMoney(netWorth[c], c))
-                  .join(" · ")}
+                {currency === "EUR"
+                  ? money(fromINR(netWorth.INR, view))
+                  : (netWorthCurrencies.length > 0 ? netWorthCurrencies : (["INR"] as const))
+                      .map((c) => formatMoney(netWorth[c], c))
+                      .join(" · ")}
               </p>
             </div>
             <div>

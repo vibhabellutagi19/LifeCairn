@@ -15,7 +15,8 @@ import {
 } from "@/db/schema";
 import { EXPENSE_CATEGORIES, isExpenseCategory, parseTags } from "@/lib/financeCategories";
 import { requireUserId } from "@/lib/auth";
-import { isCurrency } from "@/lib/format";
+import { isCurrency, toINR } from "@/lib/format";
+import { moneyView } from "@/lib/moneyView";
 import { entryMoney, eurToInrRate, type EntryMoney } from "@/lib/entryMoney";
 import { matchRegulars } from "@/lib/regularMatch";
 import { currentMonthKey, monthRangeISO, todayISO } from "@/lib/dates";
@@ -574,12 +575,14 @@ export async function setMonthlyTarget(month: string, formData: FormData): Promi
   }
   const amount = parseAmount(raw);
   if (amount === null) return { ok: false, error: "Use a number like 4000." };
+  // Typed in the shown currency (₹/€ switch); stored in INR like every total.
+  const targetAmount = toINR(amount, await moneyView(userId)).toFixed(2);
   await db
     .insert(financeTargets)
-    .values({ userId, month, targetAmount: amount.toFixed(2) })
+    .values({ userId, month, targetAmount })
     .onConflictDoUpdate({
       target: [financeTargets.userId, financeTargets.month],
-      set: { targetAmount: amount.toFixed(2) },
+      set: { targetAmount },
     });
   revalidateAll();
   return { ok: true };
@@ -588,6 +591,8 @@ export async function setMonthlyTarget(month: string, formData: FormData): Promi
 /** Monthly limits per category from `budget-<Category>` fields; blank removes one. */
 export async function saveBudgets(formData: FormData): Promise<ActionResult> {
   const userId = await requireUserId();
+  // Limits are typed in the shown currency (₹/€ switch) and stored in INR.
+  const view = await moneyView(userId);
   const set: { category: string; amount: string }[] = [];
   const cleared: string[] = [];
   for (const category of EXPENSE_CATEGORIES) {
@@ -598,7 +603,7 @@ export async function saveBudgets(formData: FormData): Promise<ActionResult> {
     }
     const amount = parseAmount(raw);
     if (amount === null) return { ok: false, error: `The ${category} budget doesn't look like a number.` };
-    set.push({ category, amount: amount.toFixed(2) });
+    set.push({ category, amount: toINR(amount, view).toFixed(2) });
   }
   await db.transaction(async (tx) => {
     if (cleared.length > 0) {
@@ -632,11 +637,17 @@ export async function createRecurring(formData: FormData): Promise<ActionResult>
   const day = Number(formData.get("dayOfMonth") || 1);
   if (!Number.isInteger(day) || day < 1 || day > 28) return { ok: false, error: "Pick a day from 1 to 28." };
   const categoryRaw = String(formData.get("category") || "Other");
+  const currency = String(formData.get("currency") || "INR");
+  if (!isCurrency(currency)) return { ok: false, error: "Pick INR or EUR." };
+  if (currency === "EUR" && (await eurToInrRate(userId)) === null) {
+    return { ok: false, error: "Set your EUR→INR rate on the Wealth page first." };
+  }
   await db.insert(financeRecurring).values({
     userId,
     type: typeRaw,
     source,
     amount: amount.toFixed(2),
+    currency,
     category: typeRaw === "expense" && isExpenseCategory(categoryRaw) ? categoryRaw : "Other",
     tags: typeRaw === "expense" ? parseTags(String(formData.get("tags") || "")) : [],
     dayOfMonth: day,
@@ -656,17 +667,18 @@ export async function deleteRecurring(id: number) {
 /**
  * Add the given recurring items to a month, dated on their day of the month.
  * Items already added that month are skipped. Returns how many were added.
- * `amountTyped` (one item only) is this month's amount in INR when it differs
- * from the usual one; the regular itself keeps its amount.
+ * `amountTyped` (one item only) is this month's amount, in the regular's own
+ * currency, when it differs from the usual one; the regular keeps its amount.
+ * A EUR regular is converted at the rate saved today; without a rate it is skipped.
  */
 export async function addRecurringForMonth(month: string, ids: number[], amountTyped?: string): Promise<number> {
   const userId = await requireUserId();
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || ids.length === 0) return 0;
-  let thisMonth: string | null = null;
+  let thisMonth: number | null = null;
   if (amountTyped !== undefined) {
     const amount = parseAmount(amountTyped);
     if (amount === null || ids.length !== 1) return 0;
-    thisMonth = amount.toFixed(2);
+    thisMonth = amount;
   }
   const items = await db
     .select()
@@ -688,18 +700,22 @@ export async function addRecurringForMonth(month: string, ids: number[], amountT
       )
     );
   const done = new Set(already.map((row) => row.recurringId));
-  const values = items
-    .filter((item) => !done.has(item.id))
-    .map((item) => ({
+  const values = [];
+  for (const item of items) {
+    if (done.has(item.id)) continue;
+    const converted = await entryMoney(userId, thisMonth ?? Number(item.amount), item.currency);
+    if (!converted.ok) continue;
+    values.push({
       userId,
       type: item.type,
       source: item.source,
       category: item.category,
-      amount: thisMonth ?? item.amount,
+      ...converted.money,
       tags: item.tags,
       date: `${month}-${String(item.dayOfMonth).padStart(2, "0")}`,
       recurringId: item.id,
-    }));
+    });
+  }
   if (values.length > 0) {
     await db.insert(financeEntries).values(values);
     revalidateAll();
@@ -721,6 +737,23 @@ export async function setEurToInr(formData: FormData): Promise<ActionResult> {
     .insert(userSettings)
     .values({ userId, eurToInr: rate })
     .onConflictDoUpdate({ target: userSettings.userId, set: { eurToInr: rate, updatedAt: new Date() } });
-  revalidateAll();
+  // The rate converts every figure shown in € (the ₹/€ switch), on every page.
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** The ₹/€ switch: the currency money is shown and typed in across the app. */
+export async function setDisplayCurrency(currency: string): Promise<ActionResult> {
+  const userId = await requireUserId();
+  if (!isCurrency(currency)) return { ok: false, error: "Pick INR or EUR." };
+  if (currency === "EUR" && (await eurToInrRate(userId)) === null) {
+    return { ok: false, error: "Set your EUR→INR rate on the Wealth page first." };
+  }
+  await db
+    .insert(userSettings)
+    .values({ userId, displayCurrency: currency })
+    .onConflictDoUpdate({ target: userSettings.userId, set: { displayCurrency: currency, updatedAt: new Date() } });
+  // Every page that shows money (Dashboard, Finance, Year board recap, Circles).
+  revalidatePath("/", "layout");
   return { ok: true };
 }

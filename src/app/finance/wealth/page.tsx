@@ -16,6 +16,8 @@ import { DepositsCard, type DepositRow } from "@/components/Deposits";
 import { SnapshotHistoryImport } from "@/components/SnapshotHistoryImport";
 import { WealthGrowth, type GrowthPoint } from "@/components/WealthGrowth";
 import { EurRateForm } from "@/components/EurRateForm";
+import { CurrencySwitch } from "@/components/CurrencySwitch";
+import { moneyView } from "@/lib/moneyView";
 import { canContribute, contributionOf, instalmentsBetween } from "@/lib/contributions";
 import { depositTermsOf, isDepositType, summarizeDeposit } from "@/lib/deposits";
 import { requireModule } from "@/lib/moduleSettings";
@@ -58,10 +60,16 @@ export default async function WealthPage({
     db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) }),
   ]);
   const eurToInr = settings?.eurToInr ? Number(settings.eurToInr) : null;
-  // Everything is shown in INR: with a saved rate, EUR figures are folded into
-  // the INR side. Without one they stay apart (and the split leaves them out).
+  // Totals are shown in the ₹/€ switch's currency: with a saved rate, the other
+  // currency is folded in. Without one they stay apart (and the split leaves EUR out).
+  const view = await moneyView(userId);
+  const shown = view.currency;
   const inINR = (totals: CurrencyTotals): CurrencyTotals =>
-    eurToInr ? { INR: totals.INR + totals.EUR * eurToInr, EUR: 0 } : totals;
+    !eurToInr
+      ? totals
+      : shown === "EUR"
+        ? { INR: 0, EUR: totals.EUR + totals.INR / eurToInr }
+        : { INR: totals.INR + totals.EUR * eurToInr, EUR: 0 };
 
   const selectedSnapshot = snapshots.find((snapshot) => snapshot.month === selectedMonth);
   const selectedRows = allSnapshotRows.filter((row) => row.month === selectedMonth);
@@ -85,7 +93,8 @@ export default async function WealthPage({
       }
     : null;
   // EUR holdings join the split at the saved rate; with no rate they are left out, and the label says so.
-  const toInr = (row: { currency: string }) => (row.currency === "EUR" ? eurToInr : 1);
+  const toInr = (row: { currency: string }) =>
+    row.currency === shown ? 1 : !eurToInr ? null : row.currency === "EUR" ? eurToInr : 1 / eurToInr;
   const allocationRows = investmentRows
     .filter((row) => toInr(row) !== null)
     .map((row) => ({
@@ -228,7 +237,12 @@ export default async function WealthPage({
       <PageHeader
         title="Wealth"
         subtitle="Your savings and investments, from your monthly snapshots."
-        action={<NewSavingModal />}
+        action={
+          <div className="flex flex-wrap items-start justify-end gap-2">
+            <CurrencySwitch currency={shown} hasRate={eurToInr !== null} />
+            <NewSavingModal />
+          </div>
+        }
       />
 
       <FinanceMonthBar
@@ -255,6 +269,7 @@ export default async function WealthPage({
           <WealthSummary
             totals={sumByCurrency(accounts, (a) => a.balance, (a) => a.currency)}
             eurToInr={eurToInr}
+            shown={shown}
             rateEditor={<EurRateForm rate={eurToInr} />}
             change={change}
             returns={returns}
@@ -274,7 +289,7 @@ export default async function WealthPage({
           {asOfSnapshot && allocationRows.length > 0 ? (
             <AllocationCharts
               rows={allocationRows}
-              currency="INR"
+              currency={shown}
               monthLabel={`${
                 asOfSnapshot.month === selectedMonth ? monthLabel : `${formatMonthLabel(asOfSnapshot.month)} (latest)`
               }${eurLeftOut ? " · EUR savings left out until you add a € → ₹ rate" : ""}`}

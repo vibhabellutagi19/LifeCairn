@@ -206,7 +206,10 @@ export const financeRecurring = pgTable("finance_recurring", {
   type: financeEntryType("type").notNull(),
   source: varchar("source", { length: 200 }).notNull(),
   category: varchar("category", { length: 100 }).notNull().default("Other"),
+  // In the item's own currency (unlike finance_entries.amount, which is always
+  // INR): a EUR regular is converted at the saved rate each month it is added.
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull().default("INR"), // "INR" | "EUR"
   tags: text("tags").array().notNull().default([]),
   dayOfMonth: integer("day_of_month").notNull().default(1), // 1–28
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -399,6 +402,8 @@ export const userSettings = pgTable("user_settings", {
   disabledModules: text("disabled_modules").array().notNull().default([]),
   // Optional rate for showing INR + EUR savings as one total (₹ per €).
   eurToInr: numeric("eur_to_inr", { precision: 10, scale: 4 }),
+  // Currency money is shown in and typed in by default: "INR" | "EUR" (EUR needs eur_to_inr).
+  displayCurrency: varchar("display_currency", { length: 3 }).notNull().default("INR"),
   // Nightly Telegram recap: local "HH:mm" in time_zone, or null when off.
   nightlyTime: varchar("nightly_time", { length: 5 }),
   timeZone: varchar("time_zone", { length: 64 }).notNull().default("Europe/Berlin"),

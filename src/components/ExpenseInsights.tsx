@@ -4,7 +4,7 @@ import { Card, EmptyState } from "@/components/ui";
 import { CardHeader } from "@/components/FinanceHeadings";
 import { BudgetEditor } from "@/components/BudgetEditor";
 import { OTHER_CATEGORY_COLOR, categoryColor, hasOwnColor } from "@/lib/financeCategories";
-import { formatINR } from "@/lib/format";
+import { formatMoney, type Currency } from "@/lib/format";
 
 type CategoryTotal = { category: string; total: number };
 
@@ -16,7 +16,7 @@ function pct(part: number, whole: number) {
  * Categories without their own colour are one "Other" slice, so no two slices
  * share a colour. The tiles beside it still list every category.
  */
-function Donut({ items, total }: { items: CategoryTotal[]; total: number }) {
+function Donut({ items, total, money }: { items: CategoryTotal[]; total: number; money: (value: number) => string }) {
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
   const hued = items.filter((item) => hasOwnColor(item.category));
@@ -55,14 +55,14 @@ function Donut({ items, total }: { items: CategoryTotal[]; total: number }) {
               strokeDasharray={`${dash} ${circumference - dash}`}
               strokeDashoffset={-offsets[i]}
             >
-              <title>{`${slice.label}: ${formatINR(slice.value)}`}</title>
+              <title>{`${slice.label}: ${money(slice.value)}`}</title>
             </circle>
           );
         })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <span className="text-[10px] font-bold uppercase tracking-widest text-muted">Spent</span>
-        <span className="font-display text-xl font-bold">{formatINR(total)}</span>
+        <span className="font-display text-xl font-bold">{money(total)}</span>
       </div>
     </div>
   );
@@ -75,7 +75,10 @@ export function ExpenseBreakdown({
   budgets,
   activeCategory,
   hrefFor,
+  currency,
 }: {
+  /** Totals and budgets arrive in this currency (the ₹/€ switch). */
+  currency: Currency;
   monthLabel: string;
   total: number;
   items: CategoryTotal[];
@@ -85,6 +88,7 @@ export function ExpenseBreakdown({
   /** Link that filters Transactions by a category (null clears it). */
   hrefFor: (category: string | null) => string;
 }) {
+  const money = (value: number) => formatMoney(value, currency);
   // Budgeted categories show even before anything is spent in them.
   const tiles = [
     ...items,
@@ -101,7 +105,7 @@ export function ExpenseBreakdown({
         className="mb-5"
         title="By category"
         description={`Where your money went in ${monthLabel}. Tap a category to see its transactions.`}
-        action={<BudgetEditor budgets={budgets} />}
+        action={<BudgetEditor budgets={budgets} currency={currency} />}
       />
 
       {budgeted.length > 0 ? (
@@ -122,7 +126,7 @@ export function ExpenseBreakdown({
         <EmptyState>No expenses recorded for {monthLabel}.</EmptyState>
       ) : (
         <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[220px_minmax(0,1fr)]">
-          {total > 0 ? <Donut items={items} total={total} /> : <div />}
+          {total > 0 ? <Donut items={items} total={total} money={money} /> : <div />}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
             {tiles.map(({ category, total: value }) => {
               const budget = budgets[category];
@@ -141,7 +145,7 @@ export function ExpenseBreakdown({
                 >
                   <span className="absolute inset-y-0 left-0 w-1.5" style={{ backgroundColor: categoryColor(category) }} />
                   <p className="truncate pl-1 text-xs font-bold uppercase tracking-wide text-muted">{category}</p>
-                  <p className="pl-1 font-display text-lg font-bold">{formatINR(value)}</p>
+                  <p className="pl-1 font-display text-lg font-bold">{money(value)}</p>
                   {budget !== undefined ? (
                     <div className="pl-1">
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-background" aria-hidden>
@@ -152,8 +156,8 @@ export function ExpenseBreakdown({
                       </div>
                       <p className={clsx("mt-1 text-xs font-bold", isOver ? "text-pink" : "text-muted")}>
                         {isOver
-                          ? `✕ ${formatINR(value - budget)} over`
-                          : `${formatINR(budget - value)} left of ${formatINR(budget)}`}
+                          ? `✕ ${money(value - budget)} over`
+                          : `${money(budget - value)} left of ${money(budget)}`}
                       </p>
                     </div>
                   ) : (

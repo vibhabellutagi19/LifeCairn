@@ -10,8 +10,11 @@ export function FinanceEntryModal({
   defaultDate,
   triggerLabel,
   triggerClassName,
+  currency,
 }: {
   type: "income" | "expense";
+  /** The shown currency (the ₹/€ switch): what the currency picker starts on. */
+  currency: "INR" | "EUR";
   defaultDate: string;
   /** Replaces the default "+ Add income" button text. */
   triggerLabel?: string;
@@ -110,7 +113,7 @@ export function FinanceEntryModal({
                   Amount
                 </label>
                 <div className="flex gap-2">
-                  <Select name="currency" aria-label="Currency" defaultValue="INR" className="!w-auto">
+                  <Select name="currency" aria-label="Currency" defaultValue={currency} className="!w-auto">
                     <option value="INR">₹</option>
                     <option value="EUR">€</option>
                   </Select>

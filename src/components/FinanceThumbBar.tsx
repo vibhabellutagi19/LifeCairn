@@ -4,7 +4,7 @@ import { FinanceEntryModal } from "@/components/FinanceEntryModal";
 import { ONE_LINE_INPUT_ID } from "@/components/OneLineLog";
 
 /** Phones only: a bar at the bottom of the screen with the two ways to add money in or out. */
-export function FinanceThumbBar({ defaultDate }: { defaultDate: string }) {
+export function FinanceThumbBar({ defaultDate, currency }: { defaultDate: string; currency: "INR" | "EUR" }) {
   const button = "h-13 w-full rounded-lg font-display text-base font-bold text-white";
   return (
     <nav
@@ -23,7 +23,7 @@ export function FinanceThumbBar({ defaultDate }: { defaultDate: string }) {
       >
         + Expense
       </button>
-      <FinanceEntryModal type="income" defaultDate={defaultDate} triggerLabel="+ In" triggerClassName={`${button} bg-green`} />
+      <FinanceEntryModal type="income" defaultDate={defaultDate} currency={currency} triggerLabel="+ In" triggerClassName={`${button} bg-green`} />
     </nav>
   );
 }

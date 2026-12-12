@@ -14,7 +14,8 @@ import {
 } from "@/db/schema";
 import { currentMonthKey, monthRangeISO, shiftDateISO, todayISO } from "@/lib/dates";
 import { EXPENSE_CATEGORIES } from "@/lib/financeCategories";
-import { formatDateShort, formatEUR, formatINR } from "@/lib/format";
+import { entryShown, formatDateShort, formatMoney, type MoneyView } from "@/lib/format";
+import { entryShownSql, moneyView } from "@/lib/moneyView";
 import { entryMoney } from "@/lib/entryMoney";
 import { matchRegulars } from "@/lib/regularMatch";
 import { getDisabledModules } from "@/lib/moduleSettings";
@@ -61,7 +62,7 @@ const STATUS_LABEL: Record<string, string> = {
 const HELP = [
   "<b>LifeCairn bot</b>",
   "",
-  "<b>/e</b> 250 Swiggy food #trip — log an expense (write €12 for euros)",
+  "<b>/e</b> 250 Swiggy food #trip — log an expense (in your ₹/€ choice; write €12 or ₹250 to say which)",
   "   category, #tags and a date are optional",
   "   dates: <i>yesterday</i>, <i>3d</i> (3 days ago), <i>mon</i>, <i>3/11</i>, <i>2026-11-03</i>",
   "<b>/i</b> 50000 salary — log income",
@@ -140,7 +141,10 @@ function categoryKeyboard(entryId: number): InlineKeyboard {
   return rows;
 }
 
-function entryLine(entry: {
+/** "✓ Expense €12 (₹1,080) · Lidl · Food": the shown currency first, then the other one. */
+function entryLine(
+  view: MoneyView,
+  entry: {
   type: string;
   amount: string | number;
   currency?: string;
@@ -149,10 +153,17 @@ function entryLine(entry: {
   category: string;
   date: string;
   tags: string[];
-}) {
-  const euro = entry.currency === "EUR" && entry.originalAmount ? ` (${formatEUR(entry.originalAmount)})` : "";
+  }
+) {
+  const isEuro = entry.currency === "EUR" && entry.originalAmount;
+  const other =
+    view.currency === "INR"
+      ? isEuro
+        ? formatMoney(entry.originalAmount!, "EUR", true)
+        : null
+      : formatMoney(entry.amount, "INR");
   const parts = [
-    `${entry.type === "income" ? "Income" : "Expense"} <b>${formatINR(entry.amount)}</b>${euro}`,
+    `${entry.type === "income" ? "Income" : "Expense"} <b>${formatMoney(entryShown(entry, view), view.currency, true)}</b>${other ? ` (${other})` : ""}`,
     esc(entry.source),
     ...(entry.type === "expense" ? [esc(entry.category)] : []),
     ...entry.tags.map((t) => `#${esc(t)}`),
@@ -173,7 +184,8 @@ async function logEntry(chatId: string, userId: string, kind: "expense" | "incom
     );
     return;
   }
-  const parsed = parseEntry(args, kind);
+  const view = await moneyView(userId);
+  const parsed = parseEntry(args, kind, undefined, view.currency);
   if (!parsed.ok) {
     await sendMessage(chatId, `${parsed.error} Try: <b>${kind === "expense" ? "/e 250 Swiggy" : "/i 50000 salary"}</b>`);
     return;
@@ -201,14 +213,14 @@ async function logEntry(chatId: string, userId: string, kind: "expense" | "incom
   revalidateFinance();
 
   if (kind === "income") {
-    await sendMessage(chatId, entryLine(entry), [[{ text: "↩ Undo", callback_data: `eu:${entry.id}` }]]);
+    await sendMessage(chatId, entryLine(view, entry), [[{ text: "↩ Undo", callback_data: `eu:${entry.id}` }]]);
     return;
   }
   // No category, or only a guess: offer the picker so it can be fixed with one tap.
   const note = !category ? "\nPick a category:" : guessed ? "\nWrong category? Tap another:" : "";
   await sendMessage(
     chatId,
-    `${entryLine(entry)}${note}`,
+    `${entryLine(view, entry)}${note}`,
     !category || guessed ? categoryKeyboard(entry.id) : [[{ text: "↩ Undo", callback_data: `eu:${entry.id}` }]]
   );
 }
@@ -226,7 +238,7 @@ async function setEntryCategory(chatId: string, messageId: number, userId: strin
     return;
   }
   revalidateFinance();
-  await editMessage(chatId, messageId, entryLine(entry), [[{ text: "↩ Undo", callback_data: `eu:${entry.id}` }]]);
+  await editMessage(chatId, messageId, entryLine(await moneyView(userId), entry), [[{ text: "↩ Undo", callback_data: `eu:${entry.id}` }]]);
 }
 
 async function undoEntry(chatId: string, messageId: number, userId: string, entryId: number) {
@@ -235,10 +247,13 @@ async function undoEntry(chatId: string, messageId: number, userId: string, entr
     .where(and(eq(financeEntries.id, entryId), eq(financeEntries.userId, userId)))
     .returning();
   if (entry) revalidateFinance();
+  const view = await moneyView(userId);
   await editMessage(
     chatId,
     messageId,
-    entry ? `<s>${esc(entry.source)} ${formatINR(entry.amount)}</s> — removed.` : "Already removed."
+    entry
+      ? `<s>${esc(entry.source)} ${formatMoney(entryShown(entry, view), view.currency, true)}</s> — removed.`
+      : "Already removed."
   );
 }
 
@@ -411,10 +426,12 @@ async function showToday(chatId: string, userId: string) {
 
   if (!disabled.includes("finance")) {
     const { start, end } = monthRangeISO(currentMonthKey());
+    const view = await moneyView(userId);
+    const shown = entryShownSql(view);
     const [row] = await db
       .select({
-        today: sql<string>`coalesce(sum(${financeEntries.amount}) filter (where ${financeEntries.date} = ${today}), 0)`,
-        month: sql<string>`coalesce(sum(${financeEntries.amount}), 0)`,
+        today: sql<string>`coalesce(sum(${shown}) filter (where ${financeEntries.date} = ${today}), 0)`,
+        month: sql<string>`coalesce(sum(${shown}), 0)`,
       })
       .from(financeEntries)
       .where(
@@ -425,7 +442,9 @@ async function showToday(chatId: string, userId: string) {
           lte(financeEntries.date, end)
         )
       );
-    lines.push(`💸 Spent today ${formatINR(row?.today ?? 0)} · this month ${formatINR(row?.month ?? 0)}`);
+    lines.push(
+      `💸 Spent today ${formatMoney(row?.today ?? 0, view.currency)} · this month ${formatMoney(row?.month ?? 0, view.currency)}`
+    );
   }
   if (!disabled.includes("habits")) {
     const { done, total } = await habitView(userId);
