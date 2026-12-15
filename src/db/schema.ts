@@ -67,7 +67,7 @@ export const roadmaps = pgTable("roadmaps", {
   // A main goal shows on the year board, the Dashboard and the nightly recap
   // between its start and end dates; at most 3 run at once (src/lib/goals.ts).
   main: boolean("main").notNull().default(false),
-  area: varchar("area", { length: 20 }).notNull().default("personal"), // see src/lib/yearBoard.ts
+  area: varchar("area", { length: 20 }).notNull().default("other"), // see AREAS in src/lib/yearBoard.ts
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
@@ -553,7 +553,7 @@ export const yearPlans = pgTable("year_plans", {
   title: varchar("title", { length: 200 }).notNull(),
   startDate: date("start_date").notNull(),
   endDate: date("end_date").notNull(), // same as start for a one-day plan
-  area: varchar("area", { length: 20 }).notNull().default("personal"), // see src/lib/yearBoard.ts
+  area: varchar("area", { length: 20 }).notNull().default("other"), // see AREAS in src/lib/yearBoard.ts
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

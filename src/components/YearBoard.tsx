@@ -1,17 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { clsx } from "clsx";
 import { Button, Input } from "@/components/ui";
 import { addGoalHabit, removeMainGoal, saveMainGoal, setHabitWeeklyMin, unlinkGoalHabit } from "@/lib/actions/year";
 import { formatDateShort } from "@/lib/format";
 import type { GoalRow } from "@/lib/mainGoals";
-import { AREAS, MAX_ACTIVE_GOALS, areaOf, type AreaKey, type BoardWeek } from "@/lib/yearBoard";
+import { ACTIONABLE_AREAS, AREAS, MAX_ACTIVE_GOALS, areaOf, type AreaKey, type BoardWeek } from "@/lib/yearBoard";
 import { weekStatus, type WeekStatus } from "@/lib/weekStatus";
 
 type Plan = { id: number; title: string; startDate: string; endDate: string; area: string };
 type Habit = { id: number; title: string; endDate: string | null };
+/** One thing done on a day: a habit check-in or a finished task, in the area of its goal (null: no goal). */
+type DoneItem = { date: string; title: string; area: string | null; kind: "habit" | "task" };
+type Done = { title: string; area: AreaKey | null; kind: "habit" | "task" };
+/** Habits with no goal fill a day in grey, so green stays Health. */
+const NO_AREA = "rgba(22,19,15,.35)";
 
 const STATUS_STYLE: Record<WeekStatus, { label: string; className: string }> = {
   kept: { label: "Kept", className: "bg-green text-white" },
@@ -41,6 +46,7 @@ export function YearBoard({
   weekFocus,
   habits,
   habitLogs,
+  done,
 }: {
   year: number;
   today: string;
@@ -49,12 +55,14 @@ export function YearBoard({
   /** Main goals running at some point this year, with the habits that drive them. */
   goals: GoalRow[];
   /** Goals not on the board yet, to put one on it. */
-  goalOptions: { id: number; title: string }[];
+  goalOptions: { id: number; title: string; area: string }[];
   habitsOn: boolean;
   weekFocus: Record<string, string>;
   habits: Habit[];
   /** "habitId:yyyy-MM-dd" for every check-in in the year. */
   habitLogs: string[];
+  /** Everything done in the year: check-ins and finished tasks, with their goal's area. */
+  done: DoneItem[];
 }) {
   const [hidden, setHidden] = useState<AreaKey[]>([]);
   // Phones: earlier quarters fold away so the wall opens near this week.
@@ -73,6 +81,18 @@ export function YearBoard({
   const plansOn = (date: string) => shownPlans.filter((plan) => plan.startDate <= date && plan.endDate >= date);
   const habitsOn = (date: string) => habits.filter((h) => !h.endDate || h.endDate >= date);
   const doneOn = (date: string) => habitsOn(date).filter((h) => logs.has(`${h.id}:${date}`)).length;
+  // What was done each day, in its area; areas switched off under Show are left out.
+  const doneByDay = useMemo(() => {
+    const byDay = new Map<string, Done[]>();
+    for (const item of done) {
+      const area = item.area === null ? null : areaOf(item.area).key;
+      if (area !== null && hidden.includes(area)) continue;
+      byDay.set(item.date, [...(byDay.get(item.date) ?? []), { title: item.title, area, kind: item.kind }]);
+    }
+    return byDay;
+  }, [done, hidden]);
+  const habitsDoneOn = (date: string) => (doneByDay.get(date) ?? []).filter((d) => d.kind === "habit");
+  const tasksDoneOn = (date: string) => (doneByDay.get(date) ?? []).filter((d) => d.kind === "task" && d.area !== null);
 
   const isThisYear = Number(today.slice(0, 4)) === year;
   const nowWeek = weeks.find((w) => w.days[0] <= today && w.days[6] >= today) ?? null;
@@ -190,6 +210,8 @@ export function YearBoard({
           ref={wallRef}
           className="grid grid-cols-1 content-start gap-x-5 gap-y-5 max-lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pb-4 lg:pr-2 lg:pt-1 2xl:grid-cols-2"
         >
+          <AreaSquares year={year} today={today} weeks={weeks} doneByDay={doneByDay} hidden={hidden} />
+          <QuarterRecap year={year} today={today} doneByDay={doneByDay} goals={goals} hidden={hidden} />
           <GoalLanes year={year} goals={goals} today={today} />
 
           {currentQuarter !== null && currentQuarter > 1 ? (
@@ -241,10 +263,9 @@ export function YearBoard({
                                 focus={weekFocus[w.days[0]]}
                                 goals={goals.filter((g) => runs(g, w.days[0], w.days[6]))}
                                 plansOn={plansOn}
-                                habitShare={(d) => {
-                                  const total = habitsOn(d).length;
-                                  return total === 0 ? 0 : doneOn(d) / total;
-                                }}
+                                habitTotal={(d) => habitsOn(d).length}
+                                habitsDone={habitsDoneOn}
+                                tasksDone={tasksDoneOn}
                               />
                             ))}
                         </div>
@@ -257,12 +278,208 @@ export function YearBoard({
           })}
           <p className="text-xs font-semibold text-muted 2xl:col-span-2">
             Weeks run Monday to Sunday. W1 is the week holding the year’s first Thursday, so it can start in late
-            December. Colour is an event; green fill is how many habits were done that day; the stripe on top is the goals
-            running that week. Click a week to plan it.
+            December. In the squares above, each area gets a square per day, darker the more you did (habit check-ins
+            and finished tasks, through the goal they belong to). Below, colour is an event; the fill is how many habits were done that day, coloured by the area of the
+            goal each habit drives (grey: no goal); the dots under the days are the areas you worked in that week, from
+            habits and finished tasks linked to a goal; the stripe on top is the goals running that week. Click a week to
+            plan it.
           </p>
         </div>
       </div>
     </div>
+  );
+}
+
+const ROW_LABEL: Record<string, string> = { none: "No goal" };
+type RowKey = AreaKey | "none";
+const rowColor = (key: RowKey) => (key === "none" ? NO_AREA : areaOf(key).color);
+const inRow = (item: Done, key: RowKey) => (key === "none" ? item.area === null : item.area === key);
+
+/** Rows to draw: Career, Health and Money always, then any other area (or unlinked habits) with something done. */
+function squareRows(doneByDay: Map<string, Done[]>, hidden: string[]): RowKey[] {
+  const all = [...doneByDay.values()].flat();
+  const keys: RowKey[] = [...AREAS.map((a) => a.key), "none"];
+  return keys.filter((key) => {
+    if (key !== "none" && hidden.includes(key)) return false;
+    return (key !== "none" && ACTIONABLE_AREAS.includes(key)) || all.some((item) => inRow(item, key));
+  });
+}
+
+/** Longest run of days with something done, and the run up to today (counted from yesterday while today is still open). */
+function streaks(days: string[], active: (d: string) => boolean, today: string) {
+  let best = 0;
+  let run = 0;
+  for (const d of days) {
+    if (d > today) break;
+    run = active(d) ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  let current = 0;
+  const shown = new Set(days);
+  for (let d = active(today) ? today : shiftDay(today, -1); shown.has(d) && active(d); d = shiftDay(d, -1)) current++;
+  return { best, current };
+}
+const shiftDay = (iso: string, by: number) => {
+  const d = day(iso);
+  d.setDate(d.getDate() + by);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/** A square's shade: 1, 2, 3, 4+ things done that day. */
+const shade = (color: string, count: number) =>
+  count === 0 ? undefined : `color-mix(in srgb, ${color} ${[0, 35, 60, 80, 100][Math.min(count, 4)]}%, white)`;
+
+/** One GitHub-style grid per area: a column per week, a square per day, darker the more was done. */
+function AreaSquares({
+  year,
+  today,
+  weeks,
+  doneByDay,
+  hidden,
+}: {
+  year: number;
+  today: string;
+  weeks: BoardWeek[];
+  doneByDay: Map<string, Done[]>;
+  hidden: string[];
+}) {
+  const rows = squareRows(doneByDay, hidden);
+  const yearDays = weeks.flatMap((w) => w.days).filter((d) => d.startsWith(String(year)));
+  const quarters = [0, 1, 2, 3].map((q) => weeks.filter((w) => Math.floor(w.month / 3) === q));
+  return (
+    <section aria-label="Year in squares" className="brut-border rounded-lg bg-surface p-3 2xl:col-span-2">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-xs font-bold uppercase tracking-wide text-muted">Year in squares</h2>
+        <p className="flex items-center gap-1 text-[10px] font-bold text-muted">
+          Less
+          {[0, 1, 2, 3, 4].map((n) => (
+            <span key={n} aria-hidden className="h-2.5 w-2.5 rounded-[2px] bg-ink/10" style={{ background: shade("var(--ink)", n) }} />
+          ))}
+          More
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <div className="min-w-[44rem] space-y-3">
+          {rows.map((key) => {
+            const count = (d: string) => (doneByDay.get(d) ?? []).filter((item) => inRow(item, key)).length;
+            const activeDays = yearDays.filter((d) => count(d) > 0).length;
+            const { best, current } = streaks(yearDays, (d) => count(d) > 0, today);
+            const color = rowColor(key);
+            const label = key === "none" ? ROW_LABEL.none : areaOf(key).label;
+            return (
+              <div key={key} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-xs font-bold">
+                    <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: color }} />
+                    {label}
+                  </p>
+                  <p className="text-[10px] font-semibold leading-tight text-muted">
+                    {activeDays} day{activeDays === 1 ? "" : "s"}
+                    <br />
+                    best streak {best}
+                    {today.startsWith(String(year)) ? ` · now ${current}` : ""}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  {quarters.map((qWeeks, q) => (
+                    <div key={q} className="min-w-0 flex-1">
+                      <p className="mb-0.5 text-[9px] font-bold uppercase text-muted">Q{q + 1}</p>
+                      <div className="grid grid-flow-col grid-rows-7 gap-[2px]" style={{ gridTemplateColumns: `repeat(${qWeeks.length}, minmax(0, 1fr))` }}>
+                        {qWeeks.flatMap((w) =>
+                          w.days.map((d) => {
+                            const outside = !d.startsWith(String(year));
+                            const items = (doneByDay.get(d) ?? []).filter((item) => inRow(item, key));
+                            return (
+                              <span
+                                key={d}
+                                title={outside ? undefined : `${short(d)}: ${items.length ? items.map((i) => i.title).join(", ") : "nothing"}`}
+                                className={clsx(
+                                  "aspect-square rounded-[2px]",
+                                  outside ? "invisible" : d > today ? "bg-ink/5" : "bg-ink/10",
+                                  d === today && "ring-1 ring-ink"
+                                )}
+                                style={{ background: outside ? undefined : shade(color, items.length) }}
+                              />
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Quarter by quarter: per area, the days something was done, what it was and the goals behind it. */
+function QuarterRecap({
+  year,
+  today,
+  doneByDay,
+  goals,
+  hidden,
+}: {
+  year: number;
+  today: string;
+  doneByDay: Map<string, Done[]>;
+  goals: GoalRow[];
+  hidden: string[];
+}) {
+  const rows = squareRows(doneByDay, hidden);
+  return (
+    <section aria-label="Quarter by quarter" className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4 2xl:col-span-2">
+      {[0, 1, 2, 3].map((q) => {
+        const first = `${year}-${String(q * 3 + 1).padStart(2, "0")}-01`;
+        const last = `${year}-${String(q * 3 + 3).padStart(2, "0")}-${q === 0 || q === 3 ? "31" : "30"}`;
+        const ahead = first > today;
+        const days: string[] = [];
+        for (let d = first; d <= last; d = shiftDay(d, 1)) days.push(d);
+        const gone = days.filter((d) => d <= today).length;
+        return (
+          <div key={q} className={clsx("brut-border rounded-lg bg-surface p-2.5", ahead && "opacity-60")}>
+            <p className="mb-1.5 flex items-baseline justify-between font-display text-sm font-bold">
+              Q{q + 1}
+              <span className="font-sans text-[10px] font-bold uppercase text-muted">
+                {MONTHS[q * 3]}–{MONTHS[q * 3 + 2]}
+                {ahead ? " · ahead" : ""}
+              </span>
+            </p>
+            <ul className="space-y-1.5">
+              {rows.map((key) => {
+                const items = days.flatMap((d) => (doneByDay.get(d) ?? []).filter((item) => inRow(item, key)));
+                const activeDays = days.filter((d) => (doneByDay.get(d) ?? []).some((item) => inRow(item, key))).length;
+                const counts = new Map<string, number>();
+                for (const item of items) counts.set(item.title, (counts.get(item.title) ?? 0) + 1);
+                const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 3);
+                const areaGoals = key === "none" ? [] : goals.filter((g) => areaOf(g.area).key === key && runs(g, first, last));
+                if (ahead && areaGoals.length === 0) return null;
+                return (
+                  <li key={key} className="border-l-4 pl-2" style={{ borderColor: rowColor(key) }}>
+                    <p className="flex items-baseline justify-between gap-1 text-xs font-bold">
+                      <span className="truncate">{key === "none" ? ROW_LABEL.none : areaOf(key).label}</span>
+                      {!ahead ? (
+                        <span className="shrink-0 text-[10px] text-muted">
+                          {activeDays}/{gone} days
+                        </span>
+                      ) : null}
+                    </p>
+                    {areaGoals.length ? <p className="truncate text-[10px] font-bold">{areaGoals.map((g) => g.title).join(" · ")}</p> : null}
+                    <p className="text-[10px] font-semibold leading-snug text-muted">
+                      {top.length ? top.map(([title, n]) => `${title} ${n}×`).join(" · ") : ahead ? "" : "Nothing logged"}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -330,22 +547,37 @@ function WeekCard({
   focus,
   goals,
   plansOn,
-  habitShare,
+  habitTotal,
+  habitsDone,
+  tasksDone,
 }: {
   week: BoardWeek;
   today: string;
   focus: string | undefined;
   goals: GoalRow[];
   plansOn: (date: string) => Plan[];
-  habitShare: (date: string) => number;
+  habitTotal: (date: string) => number;
+  habitsDone: (date: string) => Done[];
+  tasksDone: (date: string) => Done[];
 }) {
   const isNow = week.days[0] <= today && week.days[6] >= today;
   const past = week.days[6] < today;
+  // Areas worked in this week: how many check-ins and tasks each got, in AREAS order.
+  const doneThisWeek = week.days.flatMap((d) => [...habitsDone(d), ...tasksDone(d)]);
+  const worked = AREAS.flatMap((area) => {
+    const items = doneThisWeek.filter((item) => item.area === area.key);
+    if (items.length === 0) return [];
+    const counts = new Map<string, number>();
+    for (const item of items) counts.set(item.title, (counts.get(item.title) ?? 0) + 1);
+    return [{ ...area, count: items.length, detail: [...counts].map(([title, n]) => `${title} ${n}×`).join(", ") }];
+  });
+  const workedText = worked.map((a) => `${a.label}: ${a.detail}`).join(" · ");
   return (
     <Link
       href={`/year-board/week/${week.days[0]}`}
       data-now={isNow || undefined}
-      aria-label={`Week ${week.number}, ${range(week)}${focus ? `: ${focus}` : ""}`}
+      aria-label={`Week ${week.number}, ${range(week)}${focus ? `: ${focus}` : ""}${workedText ? `. Worked on ${workedText}` : ""}`}
+      title={workedText ? `Worked on ${workedText}` : undefined}
       className={clsx(
         "brut-border group relative flex min-w-0 flex-col gap-1 overflow-hidden rounded-md px-1.5 pb-1 pt-1.5 text-left transition-transform hover:-translate-y-0.5",
         isNow ? "brut-shadow-sm bg-yellow" : "bg-surface",
@@ -369,19 +601,37 @@ function WeekCard({
       <span className="grid grid-cols-7 gap-[2px]" aria-hidden>
         {week.days.map((d) => {
           const plan = plansOn(d)[0];
-          const share = habitShare(d);
+          const total = Math.max(habitTotal(d), habitsDone(d).length);
+          // Stacked from the bottom, one slice per habit done, grouped by area.
+          const slices = [...habitsDone(d)].sort((a, b) => (a.area ?? "~").localeCompare(b.area ?? "~"));
           return (
             <span
               key={d}
               className={clsx("relative h-4 overflow-hidden rounded-[2px] bg-ink/10 sm:h-5", d === today && "ring-2 ring-ink")}
               style={plan ? { background: areaOf(plan.area).color } : undefined}
             >
-              {share > 0 ? (
-                <span className="absolute inset-x-0 bottom-0 bg-green" style={{ height: `${Math.max(18, share * 100)}%`, opacity: plan ? 0.85 : 1 }} />
+              {total > 0 && slices.length > 0 ? (
+                <span
+                  className="absolute inset-x-0 bottom-0 flex flex-col-reverse"
+                  style={{ height: `${Math.max(18, Math.min(1, slices.length / total) * 100)}%`, opacity: plan ? 0.85 : 1 }}
+                >
+                  {slices.map((slice, i) => (
+                    <span key={i} className="min-h-px flex-1" style={{ background: slice.area ? areaOf(slice.area).color : NO_AREA }} />
+                  ))}
+                </span>
               ) : null}
             </span>
           );
         })}
+      </span>
+      <span className="flex h-2 items-center gap-[3px]" aria-hidden>
+        {worked.map((area) => (
+          <span
+            key={area.key}
+            className="h-2 rounded-full border border-ink/40"
+            style={{ background: area.color, width: `${Math.min(8 + area.count, 18)}px` }}
+          />
+        ))}
       </span>
       <span className={clsx("truncate text-[10px] font-semibold leading-tight", focus ? "text-ink" : "text-transparent group-hover:text-muted")}>
         {focus ?? "+ plan"}
@@ -404,7 +654,7 @@ function GoalsPanel({
   year: number;
   today: string;
   goals: GoalRow[];
-  goalOptions: { id: number; title: string }[];
+  goalOptions: { id: number; title: string; area: string }[];
   habits: Habit[];
   habitsOn: boolean;
   logs: Set<string>;
@@ -412,6 +662,8 @@ function GoalsPanel({
 }) {
   const [editing, setEditing] = useState<number | "new" | null>(null);
   const runningNow = goals.filter((g) => runs(g, today, today)).length;
+  // A new goal starts on the first of Career, Health, Money with no goal running.
+  const freeArea = ACTIONABLE_AREAS.find((key) => !goals.some((g) => runs(g, today, today) && areaOf(g.area).key === key)) ?? "career";
   const ordered = [...goals].sort((a, b) => Number(b.endDate !== null && b.endDate < today ? 0 : 1) - Number(a.endDate !== null && a.endDate < today ? 0 : 1));
   return (
     <section aria-label="Main goals" className="max-lg:order-1">
@@ -433,7 +685,7 @@ function GoalsPanel({
           </p>
         ) : null}
         {editing === "new" ? (
-          <GoalForm year={year} today={today} goal={null} goalOptions={goalOptions} habits={habits} habitsOn={habitsOn} onDone={() => setEditing(null)} />
+          <GoalForm year={year} today={today} goal={null} defaultArea={freeArea} goalOptions={goalOptions} habits={habits} habitsOn={habitsOn} onDone={() => setEditing(null)} />
         ) : (
           <button type="button" onClick={() => setEditing("new")} className="text-xs font-bold uppercase tracking-wide text-blue hover:underline">
             + Main goal
@@ -674,6 +926,7 @@ function GoalForm({
   year,
   today,
   goal,
+  defaultArea = "career",
   goalOptions,
   habits,
   habitsOn,
@@ -682,7 +935,8 @@ function GoalForm({
   year: number;
   today: string;
   goal: GoalRow | null;
-  goalOptions: { id: number; title: string }[];
+  defaultArea?: AreaKey;
+  goalOptions: { id: number; title: string; area: string }[];
   habits: Habit[];
   habitsOn: boolean;
   onDone: () => void;
@@ -694,7 +948,7 @@ function GoalForm({
     return `${year}-${String(q * 3 + 3).padStart(2, "0")}-${q === 0 || q === 3 ? "31" : "30"}`;
   })();
   const [goalId, setGoalId] = useState<string>(goal ? String(goal.id) : "new");
-  const [area, setArea] = useState<AreaKey>(goal ? (areaOf(goal.area).key as AreaKey) : "personal");
+  const [area, setArea] = useState<AreaKey>(goal ? areaOf(goal.area).key : defaultArea);
   const [habitId, setHabitId] = useState("");
   const [days, setDays] = useState(5);
   const [error, setError] = useState<string | null>(null);
@@ -721,7 +975,12 @@ function GoalForm({
           Goal
           <select
             value={goalId}
-            onChange={(event) => setGoalId(event.target.value)}
+            onChange={(event) => {
+              setGoalId(event.target.value);
+              // An existing goal brings its own area (from its category).
+              const picked = goalOptions.find((g) => String(g.id) === event.target.value);
+              if (picked) setArea(areaOf(picked.area).key);
+            }}
             className="brut-border mt-1 w-full rounded-md bg-surface px-2 py-1.5 text-sm font-bold normal-case text-ink"
           >
             <option value="new">+ New goal</option>
@@ -737,7 +996,7 @@ function GoalForm({
         <Input name="title" maxLength={200} defaultValue={goal?.title ?? ""} placeholder="e.g. AWS certification, Lose 6 kg" className="!min-h-9 !py-1.5 text-sm" autoFocus={!goal} />
       ) : null}
       <div className="flex flex-wrap gap-1">
-        {AREAS.filter((a) => a.key !== "travel").map((a) => (
+        {AREAS.filter((a) => a.key !== "other" || area === "other").map((a) => (
           <button
             key={a.key}
             type="button"
@@ -746,7 +1005,7 @@ function GoalForm({
             className={clsx("brut-border inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold", area === a.key ? "bg-ink text-surface" : "bg-surface")}
           >
             <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: a.color }} />
-            {a.key === "work" ? "Career" : a.label}
+            {a.label}
           </button>
         ))}
       </div>

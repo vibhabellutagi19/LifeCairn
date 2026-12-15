@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { milestones, roadmaps } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { ownsRow } from "@/lib/ownership";
+import { areaFromCategory } from "@/lib/yearBoard";
 
 export async function createRoadmap(formData: FormData) {
   const userId = await requireUserId();
@@ -21,6 +22,7 @@ export async function createRoadmap(formData: FormData) {
     userId,
     title,
     category,
+    area: areaFromCategory(category),
     description: description || null,
     startDate,
     endDate,

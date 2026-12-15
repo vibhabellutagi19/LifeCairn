@@ -10,7 +10,7 @@ import { isISODate, todayISO } from "@/lib/dates";
 import { formatDateShort } from "@/lib/format";
 import { resolveTag } from "@/lib/mainGoals";
 import { parsePlanLine } from "@/lib/telegram/parse";
-import { MAX_ACTIVE_GOALS, isArea, isMonday } from "@/lib/yearBoard";
+import { DEFAULT_AREA, MAX_ACTIVE_GOALS, isArea, isMonday } from "@/lib/yearBoard";
 import type { ActionResult } from "@/lib/actions/finance";
 
 // The board, its week pages and the recap (one layout), plus every page that shows goals or tasks.
@@ -42,8 +42,8 @@ export async function saveMainGoal(formData: FormData): Promise<ActionResult> {
   const endDate = String(formData.get("endDate") || "");
   if (!isISODate(startDate) || !isISODate(endDate)) return { ok: false, error: "Pick when it starts and ends." };
   if (endDate < startDate) return { ok: false, error: "It ends before it starts." };
-  const areaRaw = String(formData.get("area") || "personal");
-  const area = isArea(areaRaw) ? areaRaw : "personal";
+  const areaRaw = String(formData.get("area") || DEFAULT_AREA);
+  const area = isArea(areaRaw) ? areaRaw : DEFAULT_AREA;
 
   const goalRaw = String(formData.get("goalId") || "");
   const existingId = goalRaw && goalRaw !== "new" ? Number(goalRaw) : null;
@@ -185,7 +185,7 @@ export async function addPlanLine(text: string, weekStart: string): Promise<Plan
   const unknown = entry.tag && !tagged ? ` (nothing matches #${entry.tag})` : "";
 
   if (entry.kind === "event") {
-    await db.insert(yearPlans).values({ userId, title: entry.title.slice(0, 200), startDate: entry.start, endDate: entry.end, area: "personal" });
+    await db.insert(yearPlans).values({ userId, title: entry.title.slice(0, 200), startDate: entry.start, endDate: entry.end, area: DEFAULT_AREA });
     revalidateAll();
     const days = entry.start === entry.end ? formatDateShort(entry.start) : `${formatDateShort(entry.start)} – ${formatDateShort(entry.end)}`;
     return { ok: true, added: `📌 ${entry.title} · ${days}${unknown}` };
@@ -268,13 +268,13 @@ export async function createYearPlan(formData: FormData): Promise<ActionResult> 
   const endRaw = String(formData.get("endDate") || "") || startDate;
   if (!isISODate(startDate) || !isISODate(endRaw)) return { ok: false, error: "Pick a day." };
   const [from, to] = endRaw < startDate ? [endRaw, startDate] : [startDate, endRaw];
-  const areaRaw = String(formData.get("area") || "personal");
+  const areaRaw = String(formData.get("area") || DEFAULT_AREA);
   await db.insert(yearPlans).values({
     userId,
     title,
     startDate: from,
     endDate: to,
-    area: isArea(areaRaw) ? areaRaw : "personal",
+    area: isArea(areaRaw) ? areaRaw : DEFAULT_AREA,
   });
   revalidateAll();
   return { ok: true };

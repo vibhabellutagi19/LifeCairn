@@ -1,16 +1,25 @@
 import { addDays, getISOWeek, getISOWeeksInYear, startOfISOWeek } from "date-fns";
 import { toISO } from "@/lib/dates";
 
-/** Areas a plan belongs to; the colour shows on the board. */
+/**
+ * The areas of life everything on the board belongs to; the colour shows on the board.
+ * Career, Health and Money are the ones worked on (they get a row of squares);
+ * Relationship and Other are for events and anything else.
+ */
 export const AREAS = [
-  { key: "work", label: "Work", color: "var(--blue)" },
-  { key: "learning", label: "Learning", color: "var(--orange)" },
+  { key: "career", label: "Career", color: "var(--blue)" },
   { key: "health", label: "Health", color: "var(--green)" },
-  { key: "travel", label: "Travel", color: "var(--yellow)" },
-  { key: "personal", label: "Personal", color: "var(--pink)" },
+  { key: "money", label: "Money", color: "var(--yellow)" },
+  { key: "relationship", label: "Relationship", color: "var(--pink)" },
+  { key: "other", label: "Other", color: "var(--orange)" },
 ] as const;
 
 export type AreaKey = (typeof AREAS)[number]["key"];
+
+/** Areas with a row of squares on the board, even in a year with nothing done. */
+export const ACTIONABLE_AREAS: readonly AreaKey[] = ["career", "health", "money"];
+
+export const DEFAULT_AREA: AreaKey = "other";
 
 export function isArea(value: string): value is AreaKey {
   return AREAS.some((area) => area.key === value);
@@ -18,6 +27,15 @@ export function isArea(value: string): value is AreaKey {
 
 export function areaOf(key: string) {
   return AREAS.find((area) => area.key === key) ?? AREAS[AREAS.length - 1];
+}
+
+/** A roadmap's area from its category ("Career", "Money"...), else Other. */
+export function areaFromCategory(category: string): AreaKey {
+  const key = category.trim().toLowerCase();
+  if (key === "finance" || key === "wealth") return "money";
+  if (key === "relationships" || key === "family") return "relationship";
+  if (key === "work" || key === "learning") return "career";
+  return isArea(key) ? key : DEFAULT_AREA;
 }
 
 export type BoardWeek = {
